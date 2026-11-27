@@ -1,17 +1,29 @@
-# AgentOps in Production - Automation
+# rhoai-deploy
 
-GitOps automation for deploying the **AgentOps in Production: Agentic End-to-End Observability with Red Hat AI** workshop infrastructure on OpenShift using Helm and ArgoCD.
+GitOps automation for deploying Red Hat OpenShift AI and its supporting platform services on OpenShift, using Helm and Argo CD.
 
-## Related Repositories
+## What gets deployed
 
-| Repository | Description |
-|------------|-------------|
-| [agentops-in-prod-showroom](https://github.com/rhpds/agentops-in-prod-showroom) | Workshop content and lab instructions (Showroom) |
-| [multi-agent-loan-origination](https://github.com/rh-ai-quickstart/multi-agent-loan-origination) | Multi-agent mortgage lending application deployed by this automation |
+| Component | Chart | Namespace | Optional |
+|-----------|-------|-----------|----------|
+| OpenShift AI operator | `openshift-ai-operator` | `redhat-ods-operator` | |
+| OpenShift AI: DataScienceCluster, dashboard settings, Models-as-a-Service and its database | `openshift-ai` | `redhat-ods-operator`, `redhat-ods-applications` | |
+| Red Hat Connectivity Link (Kuadrant and Authorino): the gateway and authorization layer for Models-as-a-Service | `kuadrant` | `kuadrant-system` | |
+| MLflow tracking server | `mlflow` | `mlflow` | |
+| User workload monitoring, Cluster Observability Operator and the monitoring UI plugin with Perses dashboards | `cluster-monitoring` | `openshift-monitoring` and others | |
+| LokiStack logging | `logging` | `openshift-logging`, `redhat-ods-monitoring` | |
+| SeaweedFS: S3-compatible storage for every bucket in this project | `seaweedfs` | `seaweedfs` | |
+| OpenShift MCP server, registered in the GenAI Studio MCP catalog | `mcp-server` | `models-as-a-service` | |
+| OGX server for RAG, with pgvector and an embedding model | `ogx` | `ogx` | `ogx.enabled` |
+| TrustyAI EvalHub for model evaluation | `evalhub` | `evalhub` | `evalhub.enabled` |
+| AutoML and AutoRAG: the `auto` project with a pipeline server | `auto` | `auto` | `auto.enabled` |
+| Cluster administrators: groups, cluster-admin and Argo CD admin rights | `users` | cluster-wide | |
+
+The bootstrap chart also installs operators the charts depend on (cert-manager, the logging and Loki operators, OpenTelemetry, Tempo and StackGres), plus the namespaces, RBAC and secrets that Argo CD needs. These are in `bootstrap/templates/extra-resources/`.
 
 ## Architecture
 
-This repo implements an **app-of-apps** pattern: a single bootstrap Helm chart generates ArgoCD Applications that deploy the full stack.
+This repo implements an **app-of-apps** pattern: a single bootstrap Helm chart generates Argo CD Applications, one per chart in `deployments/`, that deploy the full stack.
 
 ```
 bootstrap/                         # ArgoCD app-of-apps parent chart
@@ -21,7 +33,7 @@ bootstrap/                         # ArgoCD app-of-apps parent chart
     ├── openshift-ai-operator.yaml # RHOAI operator
     ├── openshift-ai.yaml          # RHOAI instance
     ├── cluster-monitoring.yaml    # User workload monitoring
-    ├── kuadrant.yaml              # Kuadrant API gateway policies
+    ├── kuadrant.yaml              # Connectivity Link gateway and auth for MaaS
     ├── logging.yaml               # Cluster logging
     ├── users.yaml                 # Cluster administrators
     ├── mcp-server.yaml            # OpenShift MCP server
@@ -35,7 +47,7 @@ deployments/                       # Individual Helm charts
 ├── auto/                          # Pipeline server for AutoML and AutoRAG
 ├── cluster-monitoring/            # OpenShift monitoring config
 ├── evalhub/                       # TrustyAI EvalHub and its PostgreSQL database
-├── kuadrant/                      # Kuadrant operator and gateway policies
+├── kuadrant/                      # Connectivity Link operator, Kuadrant and Authorino
 ├── logging/                       # Cluster logging stack
 ├── mcp-server/                    # OpenShift MCP server and catalog entry
 ├── ogx/                           # OGX server, pgvector and e5 embedding model
