@@ -1,0 +1,83 @@
+# multilingual-e5-large embedding model, served by vLLM on CPU. Mirrors what the
+# dashboard creates when deploying with the vllm-cpu-x86-shm-runtime-template.
+# Sync wave 2 runs after wait-for-openshift-ai, so the KServe CRDs exist, and
+# before the OGXServer (wave 3), which uses this model for embeddings.
+apiVersion: serving.kserve.io/v1alpha1
+kind: ServingRuntime
+metadata:
+  name: redhataimultilingual-e5-large
+  namespace: ogx
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+    opendatahub.io/apiProtocol: REST
+    opendatahub.io/runtime-version: v0.24.0
+    opendatahub.io/template-display-name: vLLM CPU (x86) ServingRuntime for KServe (with /dev/shm)
+    opendatahub.io/template-name: vllm-cpu-x86-shm-runtime-template
+    openshift.io/display-name: RedHatAI/multilingual-e5-large
+  labels:
+    opendatahub.io/dashboard: "true"
+spec:
+  {{- include "ogx.vllmCpuRuntimeSpec" . | nindent 2 }}
+
+---
+apiVersion: serving.kserve.io/v1beta1
+kind: InferenceService
+metadata:
+  name: redhataimultilingual-e5-large
+  namespace: ogx
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+    opendatahub.io/hardware-profile-name: default-profile
+    opendatahub.io/hardware-profile-namespace: redhat-ods-applications
+    opendatahub.io/model-type: generative
+    openshift.io/display-name: RedHatAI/multilingual-e5-large
+    security.opendatahub.io/enable-auth: "true"
+    serving.kserve.io/deploymentMode: Standard
+  labels:
+    opendatahub.io/dashboard: "true"
+spec:
+  predictor:
+    automountServiceAccountToken: false
+    # No node has room for a second 7Gi pod during a rolling update, so stop
+    # the old pod before starting the new one.
+    deploymentStrategy:
+      type: Recreate
+    maxReplicas: 1
+    minReplicas: 1
+    model:
+      modelFormat:
+        name: vLLM
+      protocolVersion: v2
+      runtime: redhataimultilingual-e5-large
+      # The model defaults to float16, which these Cascade Lake CPUs can only
+      # emulate (~270x slower than float32), so run it in float32.
+      # On CPU, --gpu-memory-utilization is the share of the container memory
+      # vLLM reserves for weights and KV cache. The default 0.92 doesn't fit
+      # next to vLLM's other processes (~2.6 GiB), so reserve 3.5 GiB of 7 GiB.
+      # That fits the float32 weights (~2.1 GiB) and the KV cache for 512 tokens.
+      # OGX always sends `dimensions` when embedding vector store files, which
+      # vLLM rejects for non-Matryoshka models. Declaring the native size as
+      # the only Matryoshka dimension accepts dimensions=1024 without changing
+      # the output, and still rejects any truncation.
+      args:
+      - --dtype=float32
+      - --gpu-memory-utilization=0.5
+      - '--hf-overrides={"matryoshka_dimensions": [1024]}'
+      env:
+      # vLLM starts one thread per node core by default, which the CPU limit
+      # then throttles. Bind one thread per CPU in the limit instead.
+      - name: VLLM_CPU_OMP_THREADS_BIND
+        value: "0-3"
+      resources:
+        limits:
+          cpu: "4"
+          memory: 7Gi
+        requests:
+          cpu: "4"
+          memory: 7Gi
+      storageUri: oci://registry.redhat.io/rhai/modelcar-intfloat-multilingual-e5-large:3.0
+    # Also the upstream timeout of the auth proxy in front of vLLM. OGX sends
+    # all chunks of a file in one request, which takes minutes on CPU.
+    timeout: 300

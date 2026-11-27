@@ -1,21 +1,34 @@
-## Deployments Structure
-Each subfolder in the `deployments/` directory is a Helm chart containing:
-- `Chart.yaml`: Metadata about the chart
-- `values.yaml`: Default configuration values
-- `templates/`: Directory containing Kubernetes manifests (YAML files)
-
-The `bootstrap/template` folder contains a YAML file for each subfolder in the `deployments/` folder. This follows an app-of-apps pattern where ArgoCD will deploy all the Helm charts in the `deployments` folder.
+## Repository purpose
+`rhoai-deploy` deploys Red Hat OpenShift AI and its supporting platform services on a single OpenShift cluster with Helm and Argo CD. It deploys one shared stack, not a stack per user.
 
 ## Architecture
-This repo implements an **app-of-apps** pattern: a single bootstrap Helm chart generates ArgoCD Applications that deploy the full stack per user.
+This repo implements an **app-of-apps** pattern:
+- The `bootstrap/` Helm chart is installed manually with `helm install`/`helm upgrade` (see README.md). For each chart in `deployments/`, it creates one Argo CD Application in the `openshift-gitops` namespace.
+- `bootstrap/templates/` has one Application template per chart in `deployments/`. Optional components are wrapped in `{{- if .Values.<component>.enabled }}`.
+- `bootstrap/templates/extra-resources/` holds what must exist before or outside the Applications: operator subscriptions (cert-manager, logging, Loki, OpenTelemetry, Tempo), namespaces, the RoleBindings that give the Argo CD application controller rights in each namespace, and Secrets built from `bootstrap/values.secret.yaml`.
+- Secrets come from `bootstrap/values.secret.yaml`, which is gitignored; `bootstrap/values.secret.yaml.example` documents its keys. Credentials are created as Secrets by the bootstrap chart, so they never end up in git or in an Application.
 
-## What Gets Deployed
-- **Kuadrant**: Network policies and rate limiting for the mortgage-ai application (deployed in `openshift-gitops` namespace)
+## Deployments structure
+Each subfolder in `deployments/` is a Helm chart containing:
+- `Chart.yaml`: metadata about the chart
+- `values.yaml`: default configuration values (the bootstrap Application overrides some of them through `helm.valuesObject`)
+- `templates/`: the Kubernetes manifests
 
-## Deployment Scope
-All Applications and ApplicationSets in this repository are deployed to the `openshift-gitops` namespace by default.
-- **Mortgage AI application**: Multi-agent loan origination system (API + UI + PostgreSQL/pgvector + Keycloak + MinIO)
-- **MLflow**: Experiment tracking and agent trace observability
-- **Grafana dashboards**: LLM token usage, inference latency, agent performance metrics
-- **Data Science Pipelines**: Kubeflow Pipelines for ML workflows
-- **OpenShift AI**: Model serving, notebooks, and platform ML tooling
+## What gets deployed
+- **openshift-ai-operator**: the OpenShift AI operator subscription.
+- **openshift-ai**: the DataScienceCluster, dashboard configuration, Models-as-a-Service (MaaS) with its StackGres PostgreSQL database, and a temporary CA bundle workaround for the gen AI playground (RHAI-49413).
+- **kuadrant**: Red Hat Connectivity Link (Kuadrant and Authorino), the gateway and authorization layer used by MaaS.
+- **mlflow**: the MLflow tracking server.
+- **cluster-monitoring**: user workload monitoring, the Cluster Observability Operator and the monitoring UI plugin with Perses dashboards.
+- **logging**: LokiStack logging, storing logs in SeaweedFS.
+- **seaweedfs**: SeaweedFS, the S3-compatible storage that serves every bucket in this project (a single pod on a single volume), plus its admin UI route.
+- **mcp-server**: the OpenShift MCP server, registered in the GenAI Studio MCP catalog.
+- **ogx** (optional, `ogx.enabled`): an OGX server for RAG with pgvector and an embedding model.
+- **evalhub** (optional, `evalhub.enabled`): TrustyAI EvalHub with a PostgreSQL database.
+- **auto** (optional, `auto.enabled`): the `auto` project for AutoML and AutoRAG, with a pipeline server that uses the SeaweedFS `auto-pipelines` bucket.
+- **users**: cluster administrator groups and RBAC, including Argo CD admin rights.
+
+## Conventions
+- Deployment order inside a chart uses `argocd.argoproj.io/sync-wave` annotations. Argo CD doesn't wait for one Application to be healthy before starting another, so cross-Application dependencies use wait Jobs (for example `wait-for-s3-bucket.yaml` and `wait-for-openshift-ai.yaml`).
+- Resources whose CRD is installed by an operator in the same sync use `argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true`.
+- Update README.md when adding, removing or changing a component.

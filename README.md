@@ -1,17 +1,29 @@
-# AgentOps in Production - Automation
+# rhoai-deploy
 
-GitOps automation for deploying the **AgentOps in Production: Agentic End-to-End Observability with Red Hat AI** workshop infrastructure on OpenShift using Helm and ArgoCD.
+GitOps automation for deploying Red Hat OpenShift AI and its supporting platform services on OpenShift, using Helm and Argo CD.
 
-## Related Repositories
+## What gets deployed
 
-| Repository | Description |
-|------------|-------------|
-| [agentops-in-prod-showroom](https://github.com/rhpds/agentops-in-prod-showroom) | Workshop content and lab instructions (Showroom) |
-| [multi-agent-loan-origination](https://github.com/rh-ai-quickstart/multi-agent-loan-origination) | Multi-agent mortgage lending application deployed by this automation |
+| Component | Chart | Namespace | Optional |
+|-----------|-------|-----------|----------|
+| OpenShift AI operator | `openshift-ai-operator` | `redhat-ods-operator` | |
+| OpenShift AI: DataScienceCluster, dashboard settings, Models-as-a-Service and its database | `openshift-ai` | `redhat-ods-operator`, `redhat-ods-applications` | |
+| Red Hat Connectivity Link (Kuadrant and Authorino): the gateway and authorization layer for Models-as-a-Service | `kuadrant` | `kuadrant-system` | |
+| MLflow tracking server | `mlflow` | `mlflow` | |
+| User workload monitoring, Cluster Observability Operator and the monitoring UI plugin with Perses dashboards | `cluster-monitoring` | `openshift-monitoring` and others | |
+| LokiStack logging | `logging` | `openshift-logging`, `redhat-ods-monitoring` | |
+| SeaweedFS: S3-compatible storage for every bucket in this project | `seaweedfs` | `seaweedfs` | |
+| OpenShift MCP server, registered in the GenAI Studio MCP catalog | `mcp-server` | `models-as-a-service` | |
+| OGX server for RAG, with pgvector and an embedding model | `ogx` | `ogx` | `ogx.enabled` |
+| TrustyAI EvalHub for model evaluation | `evalhub` | `evalhub` | `evalhub.enabled` |
+| AutoML and AutoRAG: the `auto` project with a pipeline server | `auto` | `auto` | `auto.enabled` |
+| Cluster administrators: groups, cluster-admin and Argo CD admin rights | `users` | cluster-wide | |
+
+The bootstrap chart also installs operators the charts depend on (cert-manager, the logging and Loki operators, OpenTelemetry, Tempo and StackGres), plus the namespaces, RBAC and secrets that Argo CD needs. These are in `bootstrap/templates/extra-resources/`.
 
 ## Architecture
 
-This repo implements an **app-of-apps** pattern: a single bootstrap Helm chart generates ArgoCD Applications that deploy the full stack.
+This repo implements an **app-of-apps** pattern: a single bootstrap Helm chart generates Argo CD Applications, one per chart in `deployments/`, that deploy the full stack.
 
 ```
 bootstrap/                         # ArgoCD app-of-apps parent chart
@@ -21,20 +33,28 @@ bootstrap/                         # ArgoCD app-of-apps parent chart
     ├── openshift-ai-operator.yaml # RHOAI operator
     ├── openshift-ai.yaml          # RHOAI instance
     ├── cluster-monitoring.yaml    # User workload monitoring
-    ├── kuadrant.yaml              # Kuadrant API gateway policies
+    ├── kuadrant.yaml              # Connectivity Link gateway and auth for MaaS
     ├── logging.yaml               # Cluster logging
     ├── users.yaml                 # Cluster administrators
     ├── mcp-server.yaml            # OpenShift MCP server
+    ├── ogx.yaml                   # OGX server for RAG (optional)
+    ├── evalhub.yaml               # TrustyAI EvalHub for model evaluation (optional)
+    ├── auto.yaml                  # AutoML and AutoRAG project and pipeline server (optional)
+    ├── seaweedfs.yaml             # SeaweedFS S3-compatible storage for all buckets
     └── extra-resources/           # Namespaces, operators, RBAC
 
 deployments/                       # Individual Helm charts
+├── auto/                          # Pipeline server for AutoML and AutoRAG
 ├── cluster-monitoring/            # OpenShift monitoring config
-├── kuadrant/                      # Kuadrant operator and gateway policies
+├── evalhub/                       # TrustyAI EvalHub and its PostgreSQL database
+├── kuadrant/                      # Connectivity Link operator, Kuadrant and Authorino
 ├── logging/                       # Cluster logging stack
 ├── mcp-server/                    # OpenShift MCP server and catalog entry
+├── ogx/                           # OGX server, pgvector and e5 embedding model
 ├── mlflow/                        # MLflow tracking server
 ├── openshift-ai/                  # RHOAI DataScienceCluster
 ├── openshift-ai-operator/         # RHOAI operator subscription
+├── seaweedfs/                     # SeaweedFS storage and bucket creation
 └── users/                         # Admin groups and RBAC
 ```
 
@@ -42,33 +62,16 @@ deployments/                       # Individual Helm charts
 
 - Red Hat OpenShift GitOps installed on the cluster
 - Every user listed in `users.clusterAdmins` must already exist on the cluster (defaults to `dieter`). See [Cluster administrators](#cluster-administrators).
-- An S3-compatible bucket for LokiStack logging storage. You can create one using OpenShift Data Foundation:
 
-```yaml
-apiVersion: objectbucket.io/v1alpha1
-kind: ObjectBucketClaim
-metadata:
-  name: rhoai-logging
-  namespace: clusters-rhoai
-  labels:
-    app: noobaa
-    bucket-provisioner: openshift-storage.noobaa.io-obc
-    noobaa-domain: openshift-storage.noobaa.io
-spec:
-  additionalConfig:
-    bucketclass: noobaa-default-bucket-class
-  generateBucketName: rhoai-logging
-  objectBucketName: obc-clusters-rhoai-rhoai-logging
-  storageClassName: openshift-storage.noobaa.io
-```
+S3 storage doesn't need to be provisioned up front: the `seaweedfs` chart deploys [SeaweedFS](https://github.com/seaweedfs/seaweedfs), an S3-compatible storage server, in the `seaweedfs` namespace and creates every bucket used in this project (LokiStack logs and the AutoML/AutoRAG pipeline artifacts). Apps that use a bucket wait until SeaweedFS is up and their bucket exists.
 
 ## Configuration
 
-Sensitive values (S3 credentials) are kept in a separate file that is not checked into git. Copy the example and fill in your values:
+Sensitive values (SeaweedFS credentials, API keys) are kept in a separate file that is not checked into git. Copy the example and fill in your values:
 
 ```bash
 cp bootstrap/values.secret.yaml.example bootstrap/values.secret.yaml
-# Edit bootstrap/values.secret.yaml with your S3 bucket credentials and other secrets
+# Edit bootstrap/values.secret.yaml with your SeaweedFS credentials and other secrets
 ```
 
 Update `bootstrap/values.yaml` and `deployments/openshift-ai/values.yaml` with your cluster's domain and TLS certificate name:
@@ -93,9 +96,61 @@ users:
 
 Each listed user is added to the `cluster-admins` and `rhods-admins` groups, bound to the `cluster-admin` ClusterRole, and given the `role:admin` policy in OpenShift GitOps. The users are not created by this chart, so they must already exist on the cluster.
 
+#### Hosted control plane (HCP) clusters on OpenShift Virtualization
+
+On a hosted cluster, the user must be created through the `HostedCluster` resource on the infra (hosting) cluster. Replace `<username>` with the user to create and `<cluster-name>` with the name of the hosted cluster.
+
+1. Create an htpasswd file:
+
+   ```bash
+   htpasswd -c -B ./htpasswd-file <username>
+   ```
+
+2. Create the secret in the `clusters` namespace on the infra cluster:
+
+   ```bash
+   oc create secret generic htpasswd-secret --from-file=htpasswd=./htpasswd-file -n clusters
+   ```
+
+3. **Important:** adding an identity provider removes the `kubeadmin` login on the hosted cluster. Before patching, log in to the hosted cluster as `kubeadmin` and give the user cluster-admin rights:
+
+   ```bash
+   oc adm policy add-cluster-role-to-user cluster-admin <username>
+   ```
+
+4. Patch the hosted cluster on the infra cluster to add the htpasswd identity provider:
+
+   ```bash
+   oc patch hostedcluster <cluster-name> -n clusters --type=merge --patch='{
+     "spec": {
+       "configuration": {
+         "oauth": {
+           "identityProviders": [
+             {
+               "name": "htpasswd-provider",
+               "mappingMethod": "claim",
+               "type": "HTPasswd",
+               "htpasswd": {
+                 "fileData": {
+                   "name": "htpasswd-secret"
+                 }
+               }
+             }
+           ]
+         }
+       }
+     }
+   }'
+   ```
+
 ### Storage class
 
-LokiStack provisions its PVCs with the storage class set in `logging.storageClassName` in `bootstrap/values.yaml` (default `kubevirt-csi-infra-default`). List the available storage classes and set it to match your cluster:
+Two settings in `bootstrap/values.yaml` choose the storage class for persistent volumes. Both default to `kubevirt-csi-infra-default`:
+
+- `logging.storageClassName`: the LokiStack PVCs.
+- `seaweedfs.storageClassName`: the SeaweedFS data volume. Its size is set by `seaweedfs.storageSize` (default `50Gi`).
+
+List the available storage classes and set both to match your cluster:
 
 ```bash
 oc get storageclass
@@ -106,6 +161,79 @@ oc get storageclass
 If your cluster does not have GPU access, you can configure MaaS to use an external model provider instead. Set `maas_external_provider.enabled: true` in `bootstrap/values.yaml` and provide the API key and endpoint in `bootstrap/values.secret.yaml`.
 
 You can create an external model on the Red Hat MaaS platform at https://maas-rhdp-frontend.apps.maas.redhatworkshops.io/
+
+### OGX RAG server (optional)
+
+The `ogx` chart deploys an OGX server with a pgvector database and the `multilingual-e5-large` embedding model in the `ogx` namespace. It is enabled by default. To skip it, set `ogx.enabled: false` in `bootstrap/values.yaml`; the `rag` section in `bootstrap/values.secret.yaml` is then not needed.
+
+When enabled, set the LLM and embedding endpoints in the `rag` section of `bootstrap/values.secret.yaml` (see `bootstrap/values.secret.yaml.example`).
+
+### EvalHub (optional)
+
+The `evalhub` chart deploys TrustyAI EvalHub with a PostgreSQL database in the `evalhub` namespace, for running evaluations such as `lm-evaluation-harness`, `garak` and `guidellm` against models. It is enabled by default. To skip it, set `evalhub.enabled: false` in `bootstrap/values.yaml`.
+
+The providers, benchmark collections, MLflow tracking URI and database settings are in `deployments/evalhub/values.yaml`. EvalHub runs single-tenant: it serves only the `evalhub` namespace, where evaluation jobs run.
+
+### SeaweedFS storage
+
+The `seaweedfs` chart is always deployed. It runs [SeaweedFS](https://github.com/seaweedfs/seaweedfs) as a single pod on a single volume (50Gi by default) in the `seaweedfs` namespace: the master, volume server, filer and S3 gateway run in one process, and object data and metadata share the volume. It creates every bucket used in this project, both set in `bootstrap/values.yaml`: the LokiStack bucket (`logging.bucket`) and, when `auto.enabled` is true, the AutoML/AutoRAG pipeline bucket (`auto.bucket`). The S3 API is only reachable inside the cluster, at `http://seaweedfs.seaweedfs.svc.cluster.local:8333`.
+
+The endpoint, region, volume size and storage class are in the `seaweedfs` section of `bootstrap/values.yaml`.
+
+SeaweedFS also has an admin web UI for browsing buckets and files, checking volume and cluster status, and managing S3 users. To open it, get the URL of its route:
+
+```bash
+echo https://$(oc get route seaweedfs -n seaweedfs -o jsonpath='{.spec.host}')
+```
+
+Log in with the `ui_username` and `ui_password` from the `seaweedfs` section of `bootstrap/values.secret.yaml`. The same section holds the S3 access key (`access_key_id`) and secret key (`access_key_secret`) for S3 clients. All four values are also stored in the `seaweedfs-s3-config` secret in the `seaweedfs` namespace:
+
+```bash
+oc extract secret/seaweedfs-s3-config -n seaweedfs --keys=UI_USERNAME,UI_PASSWORD,AWS_ACCESS_KEY_ID,AWS_SECRET_ACCESS_KEY --to=-
+```
+
+#### How buckets are created and used
+
+- **Credentials:** SeaweedFS has a single S3 admin identity, created from the `seaweedfs` section of `bootstrap/values.secret.yaml`. The bootstrap chart stores it in the `seaweedfs-s3-config` secret, so the keys never end up in git or in an Argo CD Application.
+- **Bucket creation:** after every sync of the `seaweedfs` app, once SeaweedFS is healthy, a `create-buckets` Job creates the buckets that don't exist yet. Existing buckets and their data are left alone.
+- **Deployment order:** Argo CD doesn't wait for one Application to be healthy before starting another. So the `logging` and `auto` charts each run a `wait-for-s3-bucket` Job that blocks until their bucket exists. LokiStack and the pipeline server are in a later sync wave, so they're only created once SeaweedFS is up and the bucket is there.
+- **Consumers:**
+  - LokiStack gets the endpoint and credentials in its `loki-s3-secret`, with path-style addressing.
+  - The bootstrap chart creates the `auto-pipelines` connection secret in the `auto` project. The pipeline server uses it for its artifacts, and the dashboard shows it as a connection for AutoML and AutoRAG.
+- **Dashboard access:** the OpenShift AI operator only lets the AutoML and AutoRAG dashboard pods connect out on ports 80, 443, 8443 and 9000. The `seaweedfs` chart adds an `allow-egress-to-seaweedfs` NetworkPolicy in `redhat-ods-applications` so they can also reach the S3 API on port 8333. Without it, uploading files through the `auto-pipelines` connection fails with "Unable to connect to the S3 storage endpoint".
+
+To add a bucket for another app, add its name to the `buckets` list in `bootstrap/templates/seaweedfs.yaml`. Then pass the SeaweedFS endpoint and credentials to that app the same way `bootstrap/templates/logging.yaml` does, and give the app a wait Job like the one in `deployments/logging/templates/wait-for-s3-bucket.yaml`.
+
+#### Upgrading from S4
+
+This project used [S4](https://github.com/rh-aiservices-bu/s4) before. It was replaced because S4 can't store multipart uploads with long object keys: AutoML model files have keys of about 240 characters, and S4 fails those uploads with HTTP 500.
+
+On a cluster that still runs S4, `helm upgrade bootstrap` removes the `s4` Application. Argo CD then deletes S4 with its volume and the `s4` namespace, so the data in S4's buckets is lost. LokiStack and the pipeline server start again with empty buckets in SeaweedFS. Upload your AutoML and AutoRAG data again through the `auto-pipelines` connection. Remove the `s4` section from your `bootstrap/values.secret.yaml`, because it's no longer used.
+
+### AutoML and AutoRAG (optional)
+
+AutoML and AutoRAG are OpenShift AI dashboard features that run automated experiments as pipelines:
+
+- **AutoML** trains and compares several machine learning models on a tabular dataset and ranks them, so you can pick the best one to deploy.
+- **AutoRAG** tries out different retrieval-augmented generation (RAG) configurations (for example chunking, embedding and retrieval settings) on your documents and ranks them on answer quality.
+
+The `auto` chart turns both features on in the dashboard and creates an `auto` data science project to run them in. The project has a pipeline server (`DataSciencePipelinesApplication`) that stores its artifacts in the `auto-pipelines` bucket in SeaweedFS. The project also gets an `auto-pipelines` S3 connection to that bucket, which you can select in AutoML and AutoRAG to upload your data. It is enabled by default. To skip it, set `auto.enabled: false` in `bootstrap/values.yaml`; AutoML and AutoRAG are then hidden in the dashboard.
+
+To try them out, open the `auto` project in the OpenShift AI dashboard. Sample data and example notebooks are available in the [red-hat-ai-examples](https://github.com/red-hat-data-services/red-hat-ai-examples/tree/main/examples) repository.
+
+## Known issues
+
+### MaaS models missing from the gen AI playground (RHOAI 3.6 EA2)
+
+Tracked in [RHAI-49413](https://redhat.atlassian.net/browse/RHAI-49413).
+
+MaaS models such as `gpt-oss-20b` didn't show up in the gen AI playground. We traced this to a CA trust mismatch. The cluster uses a custom default ingress certificate, signed by the cluster's self-signed root CA (`OU=openshift, CN=root-ca`). The playground's OGX server trusts the certificates in the `ogx-router-ca-bundle` ConfigMap, but the OGX operator puts only the router CA in that bundle. The router CA didn't sign the certificate served by the dashboard route, so OGX couldn't verify it.
+
+Adding the root CA from `models-as-a-service/kube-root-ca.crt` to `ogx-router-ca-bundle` and restarting the OGX deployment made the model appear in the playground.
+
+The `openshift-ai` chart automates this with a temporary workaround, [playground-ca-bundle-workaround.yaml](deployments/openshift-ai/templates/playground-ca-bundle-workaround.yaml). A CronJob in `models-as-a-service` checks every 5 minutes whether `ogx-router-ca-bundle` contains the root CA. If it doesn't, the CronJob adds it and restarts the playground's OGX deployment. It does nothing until a playground has been created.
+
+The workaround is controlled by `playgroundCaBundleWorkaround` in `deployments/openshift-ai/values.yaml`. Set `enabled: false`, or remove the template and the values block, once RHAI-49413 is fixed.
 
 ## Deployment
 

@@ -24,6 +24,8 @@ spec:
     disableLMEval: false
     mcpCatalog: true
     guardrails: true
+    autorag: {{ .Values.auto.enabled }}
+    automl: {{ .Values.auto.enabled }}
   hardwareProfileOrder: []
   notebookController:
     enabled: true

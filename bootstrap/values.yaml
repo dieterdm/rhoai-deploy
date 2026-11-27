@@ -3,13 +3,23 @@
 
 bootstrap:
   # Git repository URL
-  repoURL: https://github.com/dieterdm/agentops-in-prod-automation
+  repoURL: https://github.com/dieterdm/rhoai-deploy
   # Branch or tag to use
   targetRevision: opencode
+
+seaweedfs:
+  # SeaweedFS serves every S3 bucket used in this project: a single pod on a
+  # single volume. The credentials are in values.secret.yaml.
+  endpoint: http://seaweedfs.seaweedfs.svc.cluster.local:8333
+  region: us-east-1
+  storageSize: 50Gi
+  storageClassName: kubevirt-csi-infra-default
 
 logging:
   # Storage class used by the LokiStack PVCs
   storageClassName: kubevirt-csi-infra-default
+  # SeaweedFS bucket for the LokiStack
+  bucket: loki
 
 users:
   # Users granted cluster-admin, OpenShift AI admin and ArgoCD admin rights.
@@ -20,8 +30,26 @@ users:
 maas_external_provider:
   enabled: true
 
+ogx:
+  # Deploy the OGX server with pgvector and the e5 embedding model. Needs the
+  # rag settings in values.secret.yaml.
+  enabled: true
+
+evalhub:
+  # Deploy TrustyAI EvalHub with a PostgreSQL database for evaluating models.
+  # Needs the trustyai component of the DataScienceCluster.
+  enabled: true
+
+auto:
+  # Enable AutoML and AutoRAG in the OpenShift AI dashboard and create the auto
+  # data science project to run them in.
+  enabled: true
+  # SeaweedFS bucket for the auto pipeline server artifacts and the
+  # auto-pipelines dashboard connection
+  bucket: auto-pipelines
+
 openshiftai:
   # Subscription channel for the RHOAI operator
   channel: beta
-  clusterDomain: apps.rhoai2.apps.ocp4-bm.redhat.arrowlabs.be
+  clusterDomain: apps.rhoai.apps.ocp4-bm.redhat.arrowlabs.be
   cert: default-ingress-cert

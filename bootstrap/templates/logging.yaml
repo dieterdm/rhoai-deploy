@@ -19,10 +19,11 @@ spec:
       valuesObject:
         storageClassName: "{{ .Values.logging.storageClassName }}"
         s3:
-          access_key_id: "{{ .Values.logging_s3_bucket.access_key_id }}"
-          access_key_secret: "{{ .Values.logging_s3_bucket.access_key_secret }}"
-          bucketnames: "{{ .Values.logging_s3_bucket.bucketnames }}"
-          endpoint: "{{ .Values.logging_s3_bucket.endpoint }}"
+          access_key_id: "{{ .Values.seaweedfs.access_key_id }}"
+          access_key_secret: "{{ .Values.seaweedfs.access_key_secret }}"
+          bucketnames: "{{ .Values.logging.bucket }}"
+          endpoint: "{{ .Values.seaweedfs.endpoint }}"
+          region: "{{ .Values.seaweedfs.region }}"
   syncPolicy:
     automated:
       prune: true

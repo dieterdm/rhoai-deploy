@@ -1,0 +1,33 @@
+# Copy of the RHOAI-managed vllm-cpu-x86-runtime-template with a larger
+# /dev/shm (see _vllm-cpu-runtime.tpl). The dashboard lists serving runtimes
+# from Templates in redhat-ods-applications, so this is a Template rather than
+# a ClusterServingRuntime.
+apiVersion: template.openshift.io/v1
+kind: Template
+metadata:
+  name: vllm-cpu-x86-shm-runtime-template
+  namespace: redhat-ods-applications
+  annotations:
+    description: vLLM is a high-throughput and memory-efficient inference and serving
+      engine for LLMs
+    opendatahub.io/apiProtocol: REST
+    opendatahub.io/model-type: '["generative"]'
+    opendatahub.io/modelServingSupport: '["single"]'
+    openshift.io/display-name: vLLM CPU (x86) ServingRuntime for KServe (with /dev/shm)
+    tags: rhods,rhoai,kserve,servingruntime
+  labels:
+    app: odh-dashboard
+    app.kubernetes.io/part-of: odh-dashboard
+    opendatahub.io/dashboard: "true"
+objects:
+- apiVersion: serving.kserve.io/v1alpha1
+  kind: ServingRuntime
+  metadata:
+    annotations:
+      opendatahub.io/runtime-version: v0.24.0
+      openshift.io/display-name: vLLM CPU (x86) ServingRuntime for KServe (with /dev/shm)
+    labels:
+      opendatahub.io/dashboard: "true"
+    name: vllm-cpu-x86-shm-runtime
+  spec:
+    {{- include "ogx.vllmCpuRuntimeSpec" . | nindent 4 }}
