@@ -133,7 +133,12 @@ On a hosted cluster, the user must be created through the `HostedCluster` resour
 
 ### Storage class
 
-LokiStack provisions its PVCs with the storage class set in `logging.storageClassName` in `bootstrap/values.yaml` (default `kubevirt-csi-infra-default`). List the available storage classes and set it to match your cluster:
+Two settings in `bootstrap/values.yaml` choose the storage class for persistent volumes. Both default to `kubevirt-csi-infra-default`:
+
+- `logging.storageClassName`: the LokiStack PVCs.
+- `seaweedfs.storageClassName`: the SeaweedFS data volume. Its size is set by `seaweedfs.storageSize` (default `50Gi`).
+
+List the available storage classes and set both to match your cluster:
 
 ```bash
 oc get storageclass
@@ -159,9 +164,9 @@ The providers, benchmark collections, MLflow tracking URI and database settings 
 
 ### SeaweedFS storage
 
-The `seaweedfs` chart is always deployed. It runs [SeaweedFS](https://github.com/seaweedfs/seaweedfs) as a single pod on a single 50Gi volume in the `seaweedfs` namespace: the master, volume server, filer and S3 gateway run in one process, and object data and metadata share the volume. It creates every bucket used in this project, both set in `bootstrap/values.yaml`: the LokiStack bucket (`logging.bucket`) and, when `auto.enabled` is true, the AutoML/AutoRAG pipeline bucket (`auto.bucket`). The S3 API is only reachable inside the cluster, at `http://seaweedfs.seaweedfs.svc.cluster.local:8333`.
+The `seaweedfs` chart is always deployed. It runs [SeaweedFS](https://github.com/seaweedfs/seaweedfs) as a single pod on a single volume (50Gi by default) in the `seaweedfs` namespace: the master, volume server, filer and S3 gateway run in one process, and object data and metadata share the volume. It creates every bucket used in this project, both set in `bootstrap/values.yaml`: the LokiStack bucket (`logging.bucket`) and, when `auto.enabled` is true, the AutoML/AutoRAG pipeline bucket (`auto.bucket`). The S3 API is only reachable inside the cluster, at `http://seaweedfs.seaweedfs.svc.cluster.local:8333`.
 
-This project used [S4](https://github.com/rh-aiservices-bu/s4) before. It was replaced because S4 can't store multipart uploads with long object keys: AutoML model files have keys of about 240 characters, and S4 fails those uploads with HTTP 500.
+The endpoint, region, volume size and storage class are in the `seaweedfs` section of `bootstrap/values.yaml`.
 
 SeaweedFS also has an admin web UI for browsing buckets and files, checking volume and cluster status, and managing S3 users. To open it, get the URL of its route:
 
@@ -174,6 +179,24 @@ Log in with the `ui_username` and `ui_password` from the `seaweedfs` section of 
 ```bash
 oc extract secret/seaweedfs-s3-config -n seaweedfs --keys=UI_USERNAME,UI_PASSWORD,AWS_ACCESS_KEY_ID,AWS_SECRET_ACCESS_KEY --to=-
 ```
+
+#### How buckets are created and used
+
+- **Credentials:** SeaweedFS has a single S3 admin identity, created from the `seaweedfs` section of `bootstrap/values.secret.yaml`. The bootstrap chart stores it in the `seaweedfs-s3-config` secret, so the keys never end up in git or in an Argo CD Application.
+- **Bucket creation:** after every sync of the `seaweedfs` app, once SeaweedFS is healthy, a `create-buckets` Job creates the buckets that don't exist yet. Existing buckets and their data are left alone.
+- **Deployment order:** Argo CD doesn't wait for one Application to be healthy before starting another. So the `logging` and `auto` charts each run a `wait-for-s3-bucket` Job that blocks until their bucket exists. LokiStack and the pipeline server are in a later sync wave, so they're only created once SeaweedFS is up and the bucket is there.
+- **Consumers:**
+  - LokiStack gets the endpoint and credentials in its `loki-s3-secret`, with path-style addressing.
+  - The bootstrap chart creates the `auto-pipelines` connection secret in the `auto` project. The pipeline server uses it for its artifacts, and the dashboard shows it as a connection for AutoML and AutoRAG.
+- **Dashboard access:** the OpenShift AI operator only lets the AutoML and AutoRAG dashboard pods connect out on ports 80, 443, 8443 and 9000. The `seaweedfs` chart adds an `allow-egress-to-seaweedfs` NetworkPolicy in `redhat-ods-applications` so they can also reach the S3 API on port 8333. Without it, uploading files through the `auto-pipelines` connection fails with "Unable to connect to the S3 storage endpoint".
+
+To add a bucket for another app, add its name to the `buckets` list in `bootstrap/templates/seaweedfs.yaml`. Then pass the SeaweedFS endpoint and credentials to that app the same way `bootstrap/templates/logging.yaml` does, and give the app a wait Job like the one in `deployments/logging/templates/wait-for-s3-bucket.yaml`.
+
+#### Upgrading from S4
+
+This project used [S4](https://github.com/rh-aiservices-bu/s4) before. It was replaced because S4 can't store multipart uploads with long object keys: AutoML model files have keys of about 240 characters, and S4 fails those uploads with HTTP 500.
+
+On a cluster that still runs S4, `helm upgrade bootstrap` removes the `s4` Application. Argo CD then deletes S4 with its volume and the `s4` namespace, so the data in S4's buckets is lost. LokiStack and the pipeline server start again with empty buckets in SeaweedFS. Upload your AutoML and AutoRAG data again through the `auto-pipelines` connection. Remove the `s4` section from your `bootstrap/values.secret.yaml`, because it's no longer used.
 
 ### AutoML and AutoRAG (optional)
 
