@@ -5,7 +5,7 @@ bootstrap:
   # Git repository URL
   repoURL: https://github.com/dieterdm/rhoai-deploy
   # Branch or tag to use
-  targetRevision: opencode
+  targetRevision: main
 
 seaweedfs:
   # SeaweedFS serves every S3 bucket used in this project: a single pod on a
