@@ -3,7 +3,7 @@
 
 bootstrap:
   # Git repository URL
-  repoURL: https://github.com/dieterdm/agentops-in-prod-automation
+  repoURL: https://github.com/dieterdm/rhoai-deploy
   # Branch or tag to use
   targetRevision: opencode
 
