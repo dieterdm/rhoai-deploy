@@ -1,4 +1,16 @@
 {{- if .Values.buckets }}
+# The bucket list lives in a regular ConfigMap rather than only in the Job.
+# Argo CD leaves hooks out when it compares an app with git, so a change that
+# only touched the hook Job left the app "Synced" and the Job never ran again.
+# A change to this ConfigMap makes the app OutOfSync, which triggers a sync and
+# re-runs the create-buckets hook.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: seaweedfs-buckets
+data:
+  BUCKETS: {{ join " " .Values.buckets | quote }}
+---
 # Runs after every sync, once the SeaweedFS Deployment is healthy, and creates the
 # buckets that don't exist yet. Apps that use a bucket wait for it to exist.
 apiVersion: batch/v1
@@ -36,7 +48,10 @@ spec:
               done
           env:
             - name: BUCKETS
-              value: {{ join " " .Values.buckets | quote }}
+              valueFrom:
+                configMapKeyRef:
+                  name: seaweedfs-buckets
+                  key: BUCKETS
             - name: HOME
               value: /tmp
             - name: AWS_DEFAULT_REGION
