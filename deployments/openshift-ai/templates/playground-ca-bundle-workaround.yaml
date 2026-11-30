@@ -10,8 +10,9 @@
 # the router CA, which didn't sign the certificate served by the dashboard
 # route, so OGX can't verify it.
 #
-# This CronJob copies the root CA from the kube-root-ca.crt ConfigMap into
-# ogx-router-ca-bundle whenever it's missing, then restarts the playground's
+# This CronJob copies the certificates from the kube-root-ca.crt ConfigMap
+# (the root CA and the ingress certificate it signed) into
+# ogx-router-ca-bundle whenever they're missing, then restarts the playground's
 # OGX deployment so it picks up the new bundle. It runs on a schedule because
 # the playground is created from the dashboard (so the ConfigMap may not exist
 # yet) and the operator may rewrite the bundle.
@@ -90,35 +91,33 @@ spec:
                 echo "ConfigMap $CM doesn't exist (yet), nothing to do"
                 exit 0
               fi
-              command -v openssl >/dev/null || { echo "openssl not found in image"; exit 1; }
-
               WORK=$(mktemp -d)
               oc get configmap kube-root-ca.crt -n "$NS" -o jsonpath='{.data.ca\.crt}' > "$WORK/kube.pem"
               oc get configmap "$CM" -n "$NS" -o jsonpath='{.data.ca-bundle\.crt}' > "$WORK/bundle.pem"
 
-              # Split kube-root-ca.crt into one file per certificate and pick
-              # the self-signed one (subject equals issuer)
+              # Add every certificate from kube-root-ca.crt that the bundle
+              # doesn't have yet. kube-root-ca.crt holds the cluster's
+              # self-signed root CA (and the ingress certificate it signed);
+              # the root CA is the one the playground needs. Plain text
+              # comparison, so this needs no openssl (not in the ose-cli image).
               awk -v dir="$WORK" '/-----BEGIN CERTIFICATE-----/{n++} n{print > (dir "/kube-" n ".pem")}' "$WORK/kube.pem"
-              ROOT=""
+              cp "$WORK/bundle.pem" "$WORK/new-bundle.pem"
+              ADDED=0
               for cert in "$WORK"/kube-*.pem; do
-                subject=$(openssl x509 -in "$cert" -noout -subject -nameopt RFC2253 | sed 's/^subject=//')
-                issuer=$(openssl x509 -in "$cert" -noout -issuer -nameopt RFC2253 | sed 's/^issuer=//')
-                if [ "$subject" = "$issuer" ]; then
-                  ROOT=$cert
-                  echo "Self-signed root CA in kube-root-ca.crt: $subject"
-                  break
+                if tr -d '\n\r ' < "$WORK/new-bundle.pem" | grep -qF -- "$(tr -d '\n\r ' < "$cert")"; then
+                  continue
                 fi
+                [ -z "$(tail -c1 "$WORK/new-bundle.pem")" ] || echo >> "$WORK/new-bundle.pem"
+                cat "$cert" >> "$WORK/new-bundle.pem"
+                ADDED=$((ADDED+1))
               done
-              [ -n "$ROOT" ] || { echo "No self-signed certificate found in kube-root-ca.crt"; exit 1; }
 
-              if tr -d '\n\r ' < "$WORK/bundle.pem" | grep -qF -- "$(tr -d '\n\r ' < "$ROOT")"; then
-                echo "$CM already contains the root CA"
+              if [ "$ADDED" -eq 0 ]; then
+                echo "$CM already contains the certificates from kube-root-ca.crt"
                 exit 0
               fi
-
-              { cat "$WORK/bundle.pem"; [ -z "$(tail -c1 "$WORK/bundle.pem")" ] || echo; cat "$ROOT"; } > "$WORK/new-bundle.pem"
               oc set data configmap/"$CM" -n "$NS" --from-file="$KEY=$WORK/new-bundle.pem"
-              echo "Added the root CA to $CM"
+              echo "Added $ADDED certificate(s) from kube-root-ca.crt to $CM"
 
               # The ConfigMap is owned by the playground OGXServer, whose
               # deployment has the same name. Restart it to load the new bundle.
