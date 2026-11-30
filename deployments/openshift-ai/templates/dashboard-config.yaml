@@ -26,6 +26,7 @@ spec:
     guardrails: true
     autorag: {{ .Values.auto.enabled }}
     automl: {{ .Values.auto.enabled }}
+    genAiTracing; true
   hardwareProfileOrder: []
   notebookController:
     enabled: true
