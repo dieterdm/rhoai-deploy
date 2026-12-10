@@ -13,11 +13,11 @@ seaweedfs:
   endpoint: http://seaweedfs.seaweedfs.svc.cluster.local:8333
   region: us-east-1
   storageSize: 50Gi
-  storageClassName: kubevirt-csi-infra-default
+  storageClassName: gp3-csi
 
 logging:
   # Storage class used by the LokiStack PVCs
-  storageClassName: kubevirt-csi-infra-default
+  storageClassName: gp3-csi 
   # SeaweedFS bucket for the LokiStack
   bucket: loki
 
@@ -26,6 +26,7 @@ users:
   # These users must already exist on the cluster.
   clusterAdmins:
     - dieter
+    - cluster-admin
 
 maas_external_provider:
   enabled: true
@@ -34,6 +35,15 @@ ogx:
   # Deploy the OGX server with pgvector and the e5 embedding model. Needs the
   # rag settings in values.secret.yaml.
   enabled: true
+  embeddingModel:
+    # Serve multilingual-e5-large on CPU in the ogx namespace. It requests 4 CPUs
+    # and 7Gi of memory, so it needs a node with more than 4 allocatable CPUs.
+    # When false, OGX uses the external embedding endpoint set by
+    # rag.embedding_endpoint, rag.embedding_model and rag.embedding_api_key in
+    # values.secret.yaml.
+    enabled: false
+  # Output size of the embedding model (1024 for multilingual-e5-large)
+  embeddingDimension: 1024
 
 evalhub:
   # Deploy TrustyAI EvalHub with a PostgreSQL database for evaluating models.
@@ -43,13 +53,13 @@ evalhub:
 auto:
   # Enable AutoML and AutoRAG in the OpenShift AI dashboard and create the auto
   # data science project to run them in.
-  enabled: true
+  enabled: false
   # SeaweedFS bucket for the auto pipeline server artifacts and the
   # auto-pipelines dashboard connection
   bucket: auto-pipelines
 
 openshiftai:
   # Subscription channel for the RHOAI operator
-  channel: beta
-  clusterDomain: apps.rhoai.apps.ocp4-bm.redhat.arrowlabs.be
-  cert: default-ingress-cert
+  channel: fast-3.x
+  clusterDomain: apps.rosa.rosa-r67rw.h6yg.p3.openshiftapps.com
+  cert: 2uk12n4aqlpo5arqq4mm0qeqthstbr0s-primary-cert-bundle-secret

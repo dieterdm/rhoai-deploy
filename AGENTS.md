@@ -23,7 +23,7 @@ Each subfolder in `deployments/` is a Helm chart containing:
 - **logging**: LokiStack logging, storing logs in SeaweedFS.
 - **seaweedfs**: SeaweedFS, the S3-compatible storage that serves every bucket in this project (a single pod on a single volume), plus its admin UI route.
 - **mcp-server**: the OpenShift MCP server, registered in the GenAI Studio MCP catalog.
-- **ogx** (optional, `ogx.enabled`): an OGX server for RAG with pgvector and an embedding model.
+- **ogx** (optional, `ogx.enabled`): an OGX server for RAG with pgvector and an external embedding endpoint, or optionally a CPU embedding model in the cluster (`ogx.embeddingModel.enabled`, off by default).
 - **evalhub** (optional, `evalhub.enabled`): TrustyAI EvalHub with a PostgreSQL database.
 - **auto** (optional, `auto.enabled`): the `auto` project for AutoML and AutoRAG, with a pipeline server that uses the SeaweedFS `auto-pipelines` bucket.
 - **users**: cluster administrator groups and RBAC, including Argo CD admin rights.

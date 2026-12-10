@@ -1,1 +1,9 @@
-{}
+# Serve multilingual-e5-large on CPU in the ogx namespace and use it for
+# embeddings. When false, the OGX server uses the external embedding endpoint
+# from the rag section of values.secret.yaml. Overridden by the bootstrap chart.
+embeddingModel:
+  enabled: false
+
+# Output size of the embedding model. The OGX distribution defaults to 768,
+# which only fits granite-embedding-125m; multilingual-e5-large returns 1024.
+embeddingDimension: 1024

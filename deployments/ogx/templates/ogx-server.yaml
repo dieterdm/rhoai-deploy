@@ -40,10 +40,8 @@ spec:
             secretKeyRef:
               name: ogx-secret
               key: EMBEDDING_PROVIDER_MODEL_ID
-        # Output size of multilingual-e5-large. The distribution defaults to
-        # 768, which only fits granite-embedding-125m.
         - name: EMBEDDING_DIMENSION
-          value: '1024'
+          value: {{ .Values.embeddingDimension | quote }}
         - name: VLLM_EMBEDDING_URL
           valueFrom:
             secretKeyRef:
@@ -54,8 +52,15 @@ spec:
         - name: VLLM_EMBEDDING_API_TOKEN
           valueFrom:
             secretKeyRef:
+              {{- if .Values.embeddingModel.enabled }}
+              # Token of the service account the in-cluster model accepts
               name: ogx-embedding-client-token
               key: token
+              {{- else }}
+              # API key of the external embedding endpoint
+              name: ogx-secret
+              key: VLLM_EMBEDDING_API_TOKEN
+              {{- end }}
         - name: POSTGRES_HOST
           value: pgvector-postgres
         - name: POSTGRES_PORT

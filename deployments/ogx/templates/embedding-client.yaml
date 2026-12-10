@@ -1,3 +1,4 @@
+{{- if .Values.embeddingModel.enabled }}
 # Identity the OGXServer uses to call the embedding model. With
 # security.opendatahub.io/enable-auth, the model's kube-rbac-proxy only lets
 # through tokens that may get the InferenceService.
@@ -45,3 +46,4 @@ metadata:
   annotations:
     kubernetes.io/service-account.name: ogx-embedding-client
 type: kubernetes.io/service-account-token
+{{- end }}

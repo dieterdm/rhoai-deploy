@@ -60,8 +60,9 @@ deployments/                       # Individual Helm charts
 
 ## Prerequisites
 
-- Red Hat OpenShift GitOps installed on the cluster
-- Every user listed in `users.clusterAdmins` must already exist on the cluster (defaults to `dieter`). See [Cluster administrators](#cluster-administrators).
+- `oc` and `helm`, and an `oc login` session on the cluster with cluster-admin rights
+- Red Hat OpenShift GitOps installed on the cluster (`prerequisites.sh` installs it if it's missing, see [Prepare the cluster](#prepare-the-cluster))
+- Every user listed in `users.clusterAdmins` must already exist on the cluster (defaults to `dieter` and `cluster-admin`). See [Cluster administrators](#cluster-administrators).
 
 S3 storage doesn't need to be provisioned up front: the `seaweedfs` chart deploys [SeaweedFS](https://github.com/seaweedfs/seaweedfs), an S3-compatible storage server, in the `seaweedfs` namespace and creates every bucket used in this project (LokiStack logs and the AutoML/AutoRAG pipeline artifacts). Apps that use a bucket wait until SeaweedFS is up and their bucket exists.
 
@@ -74,15 +75,24 @@ cp bootstrap/values.secret.yaml.example bootstrap/values.secret.yaml
 # Edit bootstrap/values.secret.yaml with your SeaweedFS credentials and other secrets
 ```
 
-Update `bootstrap/values.yaml` and `deployments/openshift-ai/values.yaml` with your cluster's domain and TLS certificate name:
+### Prepare the cluster
+
+Log in to the cluster with `oc login` and run the prerequisites script:
 
 ```bash
-CLUSTER_DOMAIN=$(oc get ingresses.config.openshift.io cluster -o jsonpath='{.spec.domain}')
-echo $CLUSTER_DOMAIN
-
-CERT_NAME=$(kubectl get ingresscontroller default -n openshift-ingress-operator -o jsonpath='{.spec.defaultCertificate.name}' 2>/dev/null)
-echo $CERT_NAME
+./prerequisites.sh
 ```
+
+The script:
+
+1. Installs Red Hat OpenShift GitOps (channel `latest`) if it isn't installed yet, and waits for the `openshift-gitops` Argo CD instance.
+2. Updates `bootstrap/values.yaml` for the cluster:
+   - `seaweedfs.storageClassName` and `logging.storageClassName`: kept if the storage class exists on the cluster, otherwise set to the cluster's default storage class. See [Storage class](#storage-class).
+   - `openshiftai.clusterDomain`: the cluster's ingress domain, from `oc get ingresses.config.openshift.io cluster -o jsonpath='{.spec.domain}'`.
+   - `openshiftai.cert`: the default ingress certificate, from `oc get ingresscontroller default -n openshift-ingress-operator -o jsonpath='{.spec.defaultCertificate.name}'`. If the cluster has no custom certificate, it uses `router-certs-default`.
+3. Lets the Helm release adopt namespaces from the bootstrap chart that already exist on the cluster. ROSA, for example, creates `openshift-logging` and `openshift-operators-redhat` itself, and without this step `helm install` fails with `invalid ownership metadata`. The script adds the `app.kubernetes.io/managed-by: Helm` label and the `meta.helm.sh/release-name` and `meta.helm.sh/release-namespace` annotations to them.
+
+Run it after creating `bootstrap/values.secret.yaml`, because step 3 renders the chart with it. Review the changes with `git diff bootstrap/values.yaml` before you install. The script assumes the release is named `bootstrap` in the `default` namespace, as in [Deployment](#deployment). Set `RELEASE_NAME`, `RELEASE_NAMESPACE` or `GITOPS_CHANNEL` to change that.
 
 ### Cluster administrators
 
@@ -145,12 +155,12 @@ On a hosted cluster, the user must be created through the `HostedCluster` resour
 
 ### Storage class
 
-Two settings in `bootstrap/values.yaml` choose the storage class for persistent volumes. Both default to `kubevirt-csi-infra-default`:
+Two settings in `bootstrap/values.yaml` choose the storage class for persistent volumes. Both default to `gp3-csi`:
 
 - `logging.storageClassName`: the LokiStack PVCs.
 - `seaweedfs.storageClassName`: the SeaweedFS data volume. Its size is set by `seaweedfs.storageSize` (default `50Gi`).
 
-List the available storage classes and set both to match your cluster:
+`prerequisites.sh` replaces a storage class that doesn't exist on the cluster with the cluster's default one. To choose another, list the available storage classes and set both by hand:
 
 ```bash
 oc get storageclass
@@ -164,9 +174,11 @@ You can create an external model on the Red Hat MaaS platform at https://maas-rh
 
 ### OGX RAG server (optional)
 
-The `ogx` chart deploys an OGX server with a pgvector database and the `multilingual-e5-large` embedding model in the `ogx` namespace. It is enabled by default. To skip it, set `ogx.enabled: false` in `bootstrap/values.yaml`; the `rag` section in `bootstrap/values.secret.yaml` is then not needed.
+The `ogx` chart deploys an OGX server with a pgvector database in the `ogx` namespace. It is enabled by default. To skip it, set `ogx.enabled: false` in `bootstrap/values.yaml`; the `rag` section in `bootstrap/values.secret.yaml` is then not needed.
 
-When enabled, set the LLM and embedding endpoints in the `rag` section of `bootstrap/values.secret.yaml` (see `bootstrap/values.secret.yaml.example`).
+When enabled, set the LLM and embedding endpoints in the `rag` section of `bootstrap/values.secret.yaml` (see `bootstrap/values.secret.yaml.example`). By default, OGX uses an external OpenAI-compatible embedding endpoint: set `embedding_endpoint`, `embedding_model` and `embedding_api_key`, and set `ogx.embeddingDimension` in `bootstrap/values.yaml` to the output size of that model (default `1024`).
+
+To serve the `multilingual-e5-large` embedding model in the cluster instead, set `ogx.embeddingModel.enabled: true`, and point `embedding_endpoint` and `embedding_model` at it (see `bootstrap/values.secret.yaml.example`). The model runs on CPU with vLLM and requests 4 CPUs and 7Gi of memory, so it only fits on a node with more than 4 allocatable CPUs. For example, an m6a.xlarge has only 3.5.
 
 ### EvalHub (optional)
 

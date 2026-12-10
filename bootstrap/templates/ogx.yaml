@@ -15,6 +15,11 @@ spec:
     path: deployments/ogx
     repoURL: {{ .Values.bootstrap.repoURL }}
     targetRevision: {{ .Values.bootstrap.targetRevision }}
+    helm:
+      valuesObject:
+        embeddingModel:
+          enabled: {{ .Values.ogx.embeddingModel.enabled }}
+        embeddingDimension: {{ .Values.ogx.embeddingDimension }}
   syncPolicy:
     automated:
       prune: true

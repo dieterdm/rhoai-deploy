@@ -1,3 +1,4 @@
+{{- if .Values.embeddingModel.enabled }}
 # multilingual-e5-large embedding model, served by vLLM on CPU. Mirrors what the
 # dashboard creates when deploying with the vllm-cpu-x86-shm-runtime-template.
 # Sync wave 2 runs after wait-for-openshift-ai, so the KServe CRDs exist, and
@@ -81,3 +82,4 @@ spec:
     # Also the upstream timeout of the auth proxy in front of vLLM. OGX sends
     # all chunks of a file in one request, which takes minutes on CPU.
     timeout: 300
+{{- end }}
