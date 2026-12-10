@@ -60,6 +60,6 @@ auto:
 
 openshiftai:
   # Subscription channel for the RHOAI operator
-  channel: fast-3.x
+  channel: beta
   clusterDomain: apps.rosa.rosa-r67rw.h6yg.p3.openshiftapps.com
   cert: 2uk12n4aqlpo5arqq4mm0qeqthstbr0s-primary-cert-bundle-secret
