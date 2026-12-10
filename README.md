@@ -14,12 +14,12 @@ GitOps automation for deploying Red Hat OpenShift AI and its supporting platform
 | LokiStack logging | `logging` | `openshift-logging`, `redhat-ods-monitoring` | |
 | SeaweedFS: S3-compatible storage for every bucket in this project | `seaweedfs` | `seaweedfs` | |
 | OpenShift MCP server, registered in the GenAI Studio MCP catalog | `mcp-server` | `models-as-a-service` | |
-| OGX server for RAG, with pgvector and an embedding model | `ogx` | `ogx` | `ogx.enabled` |
+| OGX server for RAG, with pgvector and an optional in-cluster embedding model | `ogx` | `ogx` | `ogx.enabled` |
 | TrustyAI EvalHub for model evaluation | `evalhub` | `evalhub` | `evalhub.enabled` |
 | AutoML and AutoRAG: the `auto` project with a pipeline server | `auto` | `auto` | `auto.enabled` |
 | Cluster administrators: groups, cluster-admin and Argo CD admin rights | `users` | cluster-wide | |
 
-The bootstrap chart also installs operators the charts depend on (cert-manager, the logging and Loki operators, OpenTelemetry, Tempo and StackGres), plus the namespaces, RBAC and secrets that Argo CD needs. These are in `bootstrap/templates/extra-resources/`.
+The bootstrap chart also installs operators the charts depend on (cert-manager and the logging and Loki operators), plus the namespaces, RBAC and secrets that Argo CD needs. These are in `bootstrap/templates/extra-resources/`. The OpenTelemetry and Tempo operators are installed by the `cluster-monitoring` chart, and the StackGres operator by the `openshift-ai` chart.
 
 ## Architecture
 
@@ -32,7 +32,9 @@ prerequisites/                     # Installed before the bootstrap chart
 
 bootstrap/                         # ArgoCD app-of-apps parent chart
 ├── values.yaml                    # Cluster domain, repo URL, admin users
+├── values.secret.yaml.example     # Keys for values.secret.yaml (gitignored)
 └── templates/
+    ├── _helpers.tpl               # CPU overcommit namespace label
     ├── mlflow.yaml                # MLflow tracking server
     ├── openshift-ai-operator.yaml # RHOAI operator
     ├── openshift-ai.yaml          # RHOAI instance
@@ -54,7 +56,7 @@ deployments/                       # Individual Helm charts
 ├── kuadrant/                      # Connectivity Link operator, Kuadrant and Authorino
 ├── logging/                       # Cluster logging stack
 ├── mcp-server/                    # OpenShift MCP server and catalog entry
-├── ogx/                           # OGX server, pgvector and e5 embedding model
+├── ogx/                           # OGX server, pgvector and optional e5 embedding model
 ├── mlflow/                        # MLflow tracking server
 ├── openshift-ai/                  # RHOAI DataScienceCluster
 ├── openshift-ai-operator/         # RHOAI operator subscription
@@ -68,7 +70,7 @@ deployments/                       # Individual Helm charts
 - Red Hat OpenShift GitOps installed on the cluster (`prerequisites/prerequisites.sh` installs it if it's missing, see [Prepare the cluster](#prepare-the-cluster))
 - Every user listed in `users.clusterAdmins` must already exist on the cluster (defaults to `dieter` and `cluster-admin`). See [Cluster administrators](#cluster-administrators).
 
-S3 storage doesn't need to be provisioned up front: the `seaweedfs` chart deploys [SeaweedFS](https://github.com/seaweedfs/seaweedfs), an S3-compatible storage server, in the `seaweedfs` namespace and creates every bucket used in this project (LokiStack logs and the AutoML/AutoRAG pipeline artifacts). Apps that use a bucket wait until SeaweedFS is up and their bucket exists.
+S3 storage doesn't need to be provisioned up front: the `seaweedfs` chart deploys [SeaweedFS](https://github.com/seaweedfs/seaweedfs), an S3-compatible storage server, in the `seaweedfs` namespace and creates every bucket used in this project (LokiStack logs and, when `auto.enabled` is true, the AutoML/AutoRAG pipeline artifacts). Apps that use a bucket wait until SeaweedFS is up and their bucket exists.
 
 ## Configuration
 
@@ -93,7 +95,7 @@ The script:
    - `seaweedfs.storageClassName` and `logging.storageClassName`: kept if the storage class exists on the cluster, otherwise set to the cluster's default storage class. See [Storage class](#storage-class).
    - `openshiftai.clusterDomain`: the cluster's ingress domain, from `oc get ingresses.config.openshift.io cluster -o jsonpath='{.spec.domain}'`.
    - `openshiftai.cert`: the default ingress certificate, from `oc get ingresscontroller default -n openshift-ingress-operator -o jsonpath='{.spec.defaultCertificate.name}'`. If the cluster has no custom certificate, it uses `router-certs-default`.
-2. If `cpuOvercommit.enabled` is `true` in `prerequisites/chart/values.yaml` (the default), installs the ClusterResourceOverride Operator and waits until its admission webhook is available. This runs before OpenShift GitOps is installed, so Argo CD gets lower CPU requests too. See [CPU overcommit](#cpu-overcommit-optional).
+2. If `cpuOvercommit.enabled` is `true` in `prerequisites/chart/values.yaml` (the default), installs the ClusterResourceOverride Operator, waits until its admission webhook is available, and labels the namespaces outside the bootstrap chart. This runs before OpenShift GitOps is installed, so Argo CD gets lower CPU requests too. See [CPU overcommit](#cpu-overcommit-optional).
 3. Installs Red Hat OpenShift GitOps (channel `latest`) if it isn't installed yet, and waits for the `openshift-gitops` Argo CD instance.
 4. Lets the Helm release adopt namespaces from the bootstrap chart that already exist on the cluster. ROSA, for example, creates `openshift-logging` and `openshift-operators-redhat` itself, and without this step `helm install` fails with `invalid ownership metadata`. The script adds the `app.kubernetes.io/managed-by: Helm` label and the `meta.helm.sh/release-name` and `meta.helm.sh/release-namespace` annotations to them.
 
@@ -252,7 +254,7 @@ cpuOvercommit:
 #### How it works
 
 - **ClusterResourceOverride Operator:** its admission webhook sets the CPU request of every new pod to `cpuRequestToLimitPercent` of the container's CPU limit. Containers without a CPU limit keep their request.
-- **Install order:** the webhook only changes pods when they're created, so it has to run before anything else. `prerequisites/prerequisites.sh` installs the operator (in `openshift-cluster-resource-override`) and its `ClusterResourceOverride` CR, and waits until the webhook is available, before it installs OpenShift GitOps and before you run `helm install`. The operator Subscription and the CR are in the chart in `prerequisites/chart`, which the script installs as its own Helm release, `prerequisites`. The bootstrap chart doesn't manage them.
+- **Install order:** the webhook only changes pods when they're created, so it has to run before anything else. `prerequisites/prerequisites.sh` installs the operator (in `openshift-cluster-resource-override`) and its `ClusterResourceOverride` CR, and waits until the webhook is available, before it installs OpenShift GitOps and before you run `helm install`. The webhook runs on worker nodes, because hosted control plane clusters such as ROSA HCP have no control plane nodes. The operator Subscription and the CR are in the chart in `prerequisites/chart`, which the script installs as its own Helm release, `prerequisites`. The bootstrap chart doesn't manage them.
 - **Namespace label:** the webhook only changes pods in namespaces with the `clusterresourceoverrides.admission.autoscaling.openshift.io/enabled: "true"` label:
   - `prerequisites/prerequisites.sh` labels the namespaces outside the bootstrap chart, and creates them if they don't exist yet: `openshift-gitops-operator` and `openshift-gitops`, `openshift-operators`, and `cert-manager`, `rhoai-model-registries` and `rhods-notebooks`, which operators create and start pods in right away.
   - The bootstrap chart always adds the label to every namespace it creates and to the namespaces Argo CD creates for the Applications. Without the webhook, the label has no effect.
@@ -271,7 +273,7 @@ AutoML and AutoRAG are OpenShift AI dashboard features that run automated experi
 - **AutoML** trains and compares several machine learning models on a tabular dataset and ranks them, so you can pick the best one to deploy.
 - **AutoRAG** tries out different retrieval-augmented generation (RAG) configurations (for example chunking, embedding and retrieval settings) on your documents and ranks them on answer quality.
 
-The `auto` chart turns both features on in the dashboard and creates an `auto` data science project to run them in. The project has a pipeline server (`DataSciencePipelinesApplication`) that stores its artifacts in the `auto-pipelines` bucket in SeaweedFS. The project also gets an `auto-pipelines` S3 connection to that bucket, which you can select in AutoML and AutoRAG to upload your data. It is enabled by default. To skip it, set `auto.enabled: false` in `bootstrap/values.yaml`; AutoML and AutoRAG are then hidden in the dashboard.
+The `auto` chart turns both features on in the dashboard and creates an `auto` data science project to run them in. The project has a pipeline server (`DataSciencePipelinesApplication`) that stores its artifacts in the `auto-pipelines` bucket in SeaweedFS. The project also gets an `auto-pipelines` S3 connection to that bucket, which you can select in AutoML and AutoRAG to upload your data. It is disabled by default. To deploy it, set `auto.enabled: true` in `bootstrap/values.yaml`. When it's disabled, AutoML and AutoRAG are hidden in the dashboard.
 
 To try them out, open the `auto` project in the OpenShift AI dashboard. Sample data and example notebooks are available in the [red-hat-ai-examples](https://github.com/red-hat-data-services/red-hat-ai-examples/tree/main/examples) repository.
 
@@ -291,14 +293,14 @@ The workaround is controlled by `playgroundCaBundleWorkaround` in `deployments/o
 
 ## Deployment
 
-Deploy the bootstrap Helm chart to kick off the app-of-apps:
+Create `bootstrap/values.secret.yaml` (see [Configuration](#configuration)) and run `./prerequisites/prerequisites.sh` (see [Prepare the cluster](#prepare-the-cluster)) first. Then deploy the bootstrap Helm chart to kick off the app-of-apps:
 
 ```bash
 oc project default
 helm install bootstrap ./bootstrap -f ./bootstrap/values.yaml -f ./bootstrap/values.secret.yaml
 ```
 
-To apply changes after modifying values or templates:
+To apply changes after modifying values or templates, run `helm upgrade`. If you changed `prerequisites/chart/values.yaml`, run `./prerequisites/prerequisites.sh` again first:
 
 ```bash
 helm upgrade bootstrap ./bootstrap -f ./bootstrap/values.yaml -f ./bootstrap/values.secret.yaml

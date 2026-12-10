@@ -5,7 +5,7 @@
 This repo implements an **app-of-apps** pattern:
 - The `bootstrap/` Helm chart is installed manually with `helm install`/`helm upgrade` (see README.md). For each chart in `deployments/`, it creates one Argo CD Application in the `openshift-gitops` namespace.
 - `bootstrap/templates/` has one Application template per chart in `deployments/`. Optional components are wrapped in `{{- if .Values.<component>.enabled }}`.
-- `bootstrap/templates/extra-resources/` holds what must exist before or outside the Applications: operator subscriptions (cert-manager, logging, Loki, OpenTelemetry, Tempo), namespaces, the RoleBindings that give the Argo CD application controller rights in each namespace, and Secrets built from `bootstrap/values.secret.yaml`.
+- `bootstrap/templates/extra-resources/` holds what must exist before or outside the Applications: operator subscriptions (cert-manager, logging, Loki; the OpenTelemetry and Tempo subscriptions are in the cluster-monitoring chart), namespaces, the RoleBindings that give the Argo CD application controller rights in each namespace, and Secrets built from `bootstrap/values.secret.yaml`.
 - Secrets come from `bootstrap/values.secret.yaml`, which is gitignored; `bootstrap/values.secret.yaml.example` documents its keys. Credentials are created as Secrets by the bootstrap chart, so they never end up in git or in an Application.
 
 ## Prerequisites

@@ -38,6 +38,11 @@ kind: ClusterResourceOverride
 metadata:
   name: cluster
 spec:
+  # The webhook runs on control plane nodes by default, which hosted control
+  # plane clusters (such as ROSA HCP) don't have. Run it on workers instead.
+  deploymentOverrides:
+    nodeSelector:
+      node-role.kubernetes.io/worker: ""
   podResourceOverride:
     spec:
       cpuRequestToLimitPercent: {{ .Values.cpuOvercommit.cpuRequestToLimitPercent }}

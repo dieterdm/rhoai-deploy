@@ -138,12 +138,14 @@ prereq_upgrade() {
 # An existing Subscription that this release created stays managed by it.
 gitops_owner="$(oc get subscriptions.operators.coreos.com -A \
   -o jsonpath='{range .items[?(@.spec.name=="openshift-gitops-operator")]}{.metadata.annotations.meta\.helm\.sh/release-name}{"|"}{end}')"
+# gitops_managed: this release already manages GitOps (keep it on every upgrade)
+# gitops_install: this release should manage GitOps after the last upgrade
 if [[ -z "$gitops_owner" ]]; then
-  gitops_installed=false; gitops_install=true
+  gitops_managed=false; gitops_install=true
 elif [[ "$gitops_owner" == "$PREREQ_RELEASE_NAME|" ]]; then
-  gitops_installed=true; gitops_install=true
+  gitops_managed=true; gitops_install=true
 else
-  gitops_installed=true; gitops_install=false
+  gitops_managed=false; gitops_install=false
   info "OpenShift GitOps was installed outside this script, leaving its Subscription alone"
 fi
 
@@ -156,13 +158,13 @@ if [[ "$(get_value cpuOvercommit enabled "$PREREQ_VALUES_FILE")" == "true" ]]; t
     || oc create namespace openshift-cluster-resource-override >/dev/null
   # Keep a GitOps Subscription this release already manages, but don't install
   # GitOps yet.
-  prereq_upgrade "$gitops_installed"
+  prereq_upgrade "$gitops_managed"
 
   info "Waiting for the ClusterResourceOverride CRD"
   wait_for 600 oc get crd clusterresourceoverrides.operator.autoscaling.openshift.io \
     || die "Timed out waiting for the ClusterResourceOverride Operator"
   # Now that the CRD exists, the chart also renders the ClusterResourceOverride CR.
-  prereq_upgrade "$gitops_installed"
+  prereq_upgrade "$gitops_managed"
 
   info "Waiting for the ClusterResourceOverride admission webhook"
   cro_available() {
@@ -190,7 +192,7 @@ else
 fi
 
 if [[ "$gitops_install" == "true" ]]; then
-  [[ "$gitops_installed" == "true" ]] || info "Installing OpenShift GitOps (channel $GITOPS_CHANNEL)"
+  [[ "$gitops_managed" == "true" ]] || info "Installing OpenShift GitOps (channel $GITOPS_CHANNEL)"
   oc get namespace openshift-gitops-operator >/dev/null 2>&1 \
     || oc create namespace openshift-gitops-operator >/dev/null
 fi
