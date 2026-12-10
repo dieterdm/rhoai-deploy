@@ -103,6 +103,17 @@ Steps 2 and 3 install the chart in `prerequisites/chart` as its own Helm release
 
 Run it after creating `bootstrap/values.secret.yaml`, because the script renders the chart with it. Set `cpuOvercommit` in `prerequisites/chart/values.yaml` before you run it, and run it again before `helm upgrade` when you change `cpuOvercommit`. Review the changes with `git diff bootstrap/values.yaml` before you install. The script assumes the release is named `bootstrap` in the `default` namespace, as in [Deployment](#deployment). Set `RELEASE_NAME`, `RELEASE_NAMESPACE` or `GITOPS_CHANNEL` to change that.
 
+### OpenShift AI release channel
+
+`openshiftai.channel` in `bootstrap/values.yaml` sets the subscription channel of the OpenShift AI operator, and with it the OpenShift AI version that gets installed:
+
+- `beta` (the default): Early Access (EA) releases.
+- `stable-x.y`, for example `stable-3.5`: recent stable releases.
+
+Choose the channel before you install. OLM can't downgrade the operator, so switching to a channel with an older version doesn't work on a cluster that's already deployed.
+
+The charts follow the release in the `beta` channel. Older releases can miss features they configure: for example, RHOAI 3.3 doesn't have the `aigateway` component that sets up Models-as-a-Service.
+
 ### Cluster administrators
 
 The `users` chart grants administrative access to the users listed in `users.clusterAdmins` in `bootstrap/values.yaml`:

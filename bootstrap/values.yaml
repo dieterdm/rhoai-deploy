@@ -59,7 +59,10 @@ auto:
   bucket: auto-pipelines
 
 openshiftai:
-  # Subscription channel for the RHOAI operator
+  # Subscription channel for the RHOAI operator:
+  # - beta: Early Access (EA) releases
+  # - stable-x.y (for example stable-3.5): recent stable releases
+  # The operator can't be downgraded, so pick the channel before installing.
   channel: beta
   clusterDomain: apps.rosa.rosa-r67rw.h6yg.p3.openshiftapps.com
   cert: 2uk12n4aqlpo5arqq4mm0qeqthstbr0s-primary-cert-bundle-secret
