@@ -23,6 +23,7 @@ spec:
       - CreateNamespace=true
     managedNamespaceMetadata:
       labels:
+        {{- include "cpuOvercommit.namespaceLabel" . | nindent 8 }}
         argocd.argoproj.io/managed-by: openshift-gitops
     # The EvalHub CRD is registered by the RHOAI operator's TrustyAI component,
     # so keep retrying until the openshift-ai DataScienceCluster has rolled it out.

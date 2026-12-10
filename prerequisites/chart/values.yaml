@@ -1,0 +1,23 @@
+gitops:
+  # Install OpenShift GitOps. Set by prerequisites.sh: false when GitOps was
+  # installed outside this release, so it doesn't take over that Subscription.
+  install: false
+  # OpenShift GitOps subscription channel. Set by prerequisites.sh from the
+  # GITOPS_CHANNEL environment variable.
+  channel: latest
+
+cpuOvercommit:
+  # Lower CPU requests so more pods fit per node. Load on a demo cluster is low,
+  # so most CPU reservations are never used. prerequisites.sh installs the
+  # ClusterResourceOverride Operator before OpenShift GitOps and the bootstrap
+  # chart, so every pod of this project is created with the override:
+  # - The operator sets the CPU request of new pods in the namespaces of this
+  #   project, OpenShift GitOps included, to cpuRequestToLimitPercent of their
+  #   CPU limit. Containers without a CPU limit are left alone.
+  # - The bootstrap chart detects it and lowers the requests of the
+  #   OpenTelemetry and Tempo operators, which have no CPU limit.
+  # After changing this, run prerequisites.sh and then helm upgrade bootstrap.
+  enabled: true
+  # CPU request as a percentage of the CPU limit. This doesn't divide the
+  # request: a container with a 2-core limit gets a 200m request at 10%.
+  cpuRequestToLimitPercent: 10

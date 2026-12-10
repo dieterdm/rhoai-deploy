@@ -8,6 +8,11 @@ This repo implements an **app-of-apps** pattern:
 - `bootstrap/templates/extra-resources/` holds what must exist before or outside the Applications: operator subscriptions (cert-manager, logging, Loki, OpenTelemetry, Tempo), namespaces, the RoleBindings that give the Argo CD application controller rights in each namespace, and Secrets built from `bootstrap/values.secret.yaml`.
 - Secrets come from `bootstrap/values.secret.yaml`, which is gitignored; `bootstrap/values.secret.yaml.example` documents its keys. Credentials are created as Secrets by the bootstrap chart, so they never end up in git or in an Application.
 
+## Prerequisites
+`prerequisites/prerequisites.sh` runs before the bootstrap chart is installed. Everything it needs lives in `prerequisites/`, not in `bootstrap/` or `deployments/`. It installs `prerequisites/chart` as a separate Helm release, `prerequisites`, which contains the OpenShift GitOps and ClusterResourceOverride Operator Subscriptions and the ClusterResourceOverride CR. The `cpuOvercommit` setting is in `prerequisites/chart/values.yaml`; the bootstrap chart has no setting for it.
+
+CPU overcommit (`cpuOvercommit.enabled`, on by default): the operator's webhook sets the CPU request of new pods to a percentage of their CPU limit in namespaces with the `clusterresourceoverrides.admission.autoscaling.openshift.io/enabled` label. The script installs it before OpenShift GitOps and `helm install`, so the webhook is up before any pod is created, and labels the namespaces outside the bootstrap chart. Bootstrap Namespace templates and `managedNamespaceMetadata` always add the label through the `cpuOvercommit.namespaceLabel` helper in `bootstrap/templates/_helpers.tpl` (without the webhook it has no effect); use it for every new namespace. The bootstrap chart uses `lookup` to check whether the ClusterResourceOverride CR exists, and if so, lowers the OpenTelemetry and Tempo operator requests (cluster-monitoring chart).
+
 ## Deployments structure
 Each subfolder in `deployments/` is a Helm chart containing:
 - `Chart.yaml`: metadata about the chart

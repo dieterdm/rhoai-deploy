@@ -15,6 +15,15 @@ spec:
     path: deployments/cluster-monitoring
     repoURL: {{ .Values.bootstrap.repoURL }}
     targetRevision: {{ .Values.bootstrap.targetRevision }}
+    helm:
+      valuesObject:
+        # True when prerequisites.sh has set up CPU overcommit, so the
+        # OpenTelemetry and Tempo operators (no CPU limit) get lower requests too.
+        {{- $cpuOvercommit := false }}
+        {{- if .Capabilities.APIVersions.Has "operator.autoscaling.openshift.io/v1/ClusterResourceOverride" }}
+        {{- $cpuOvercommit = not (empty (lookup "operator.autoscaling.openshift.io/v1" "ClusterResourceOverride" "" "cluster")) }}
+        {{- end }}
+        cpuOvercommit: {{ $cpuOvercommit }}
   syncPolicy:
     automated:
       prune: true

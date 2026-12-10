@@ -28,6 +28,7 @@ spec:
       - CreateNamespace=true
     managedNamespaceMetadata:
       labels:
+        {{- include "cpuOvercommit.namespaceLabel" . | nindent 8 }}
         argocd.argoproj.io/managed-by: openshift-gitops
     # The OGXServer CRD is registered by the RHOAI operator, so keep retrying
     # until the openshift-ai DataScienceCluster has rolled it out.

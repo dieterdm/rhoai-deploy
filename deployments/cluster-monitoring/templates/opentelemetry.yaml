@@ -24,3 +24,13 @@ spec:
   name: opentelemetry-product
   source: redhat-operators
   sourceNamespace: openshift-marketplace
+  {{- if .Values.cpuOvercommit }}
+  # The operator has no CPU limit, so the ClusterResourceOverride webhook can't
+  # lower its request. This replaces the resources of every operator container:
+  # memory keeps the request the operator sets by default.
+  config:
+    resources:
+      requests:
+        cpu: 10m
+        memory: 64Mi
+  {{- end }}

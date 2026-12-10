@@ -3,6 +3,8 @@ apiVersion: v1
 kind: Namespace
 metadata:
   name: openshift-logging
+  labels:
+    {{- include "cpuOvercommit.namespaceLabel" . | nindent 4 }}
 ---
 apiVersion: operators.coreos.com/v1
 kind: OperatorGroup
@@ -17,6 +19,7 @@ kind: Namespace
 metadata:
   name: openshift-operators-redhat
   labels:
+    {{- include "cpuOvercommit.namespaceLabel" . | nindent 4 }}
     openshift.io/cluster-monitoring: "true"
 ---
 apiVersion: operators.coreos.com/v1alpha1

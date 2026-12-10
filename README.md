@@ -26,6 +26,10 @@ The bootstrap chart also installs operators the charts depend on (cert-manager, 
 This repo implements an **app-of-apps** pattern: a single bootstrap Helm chart generates Argo CD Applications, one per chart in `deployments/`, that deploy the full stack.
 
 ```
+prerequisites/                     # Installed before the bootstrap chart
+├── prerequisites.sh               # Prepares the cluster, see Prepare the cluster
+└── chart/                         # OpenShift GitOps and ClusterResourceOverride Operator
+
 bootstrap/                         # ArgoCD app-of-apps parent chart
 ├── values.yaml                    # Cluster domain, repo URL, admin users
 └── templates/
@@ -61,7 +65,7 @@ deployments/                       # Individual Helm charts
 ## Prerequisites
 
 - `oc` and `helm`, and an `oc login` session on the cluster with cluster-admin rights
-- Red Hat OpenShift GitOps installed on the cluster (`prerequisites.sh` installs it if it's missing, see [Prepare the cluster](#prepare-the-cluster))
+- Red Hat OpenShift GitOps installed on the cluster (`prerequisites/prerequisites.sh` installs it if it's missing, see [Prepare the cluster](#prepare-the-cluster))
 - Every user listed in `users.clusterAdmins` must already exist on the cluster (defaults to `dieter` and `cluster-admin`). See [Cluster administrators](#cluster-administrators).
 
 S3 storage doesn't need to be provisioned up front: the `seaweedfs` chart deploys [SeaweedFS](https://github.com/seaweedfs/seaweedfs), an S3-compatible storage server, in the `seaweedfs` namespace and creates every bucket used in this project (LokiStack logs and the AutoML/AutoRAG pipeline artifacts). Apps that use a bucket wait until SeaweedFS is up and their bucket exists.
@@ -80,19 +84,22 @@ cp bootstrap/values.secret.yaml.example bootstrap/values.secret.yaml
 Log in to the cluster with `oc login` and run the prerequisites script:
 
 ```bash
-./prerequisites.sh
+./prerequisites/prerequisites.sh
 ```
 
 The script:
 
-1. Installs Red Hat OpenShift GitOps (channel `latest`) if it isn't installed yet, and waits for the `openshift-gitops` Argo CD instance.
-2. Updates `bootstrap/values.yaml` for the cluster:
+1. Updates `bootstrap/values.yaml` for the cluster:
    - `seaweedfs.storageClassName` and `logging.storageClassName`: kept if the storage class exists on the cluster, otherwise set to the cluster's default storage class. See [Storage class](#storage-class).
    - `openshiftai.clusterDomain`: the cluster's ingress domain, from `oc get ingresses.config.openshift.io cluster -o jsonpath='{.spec.domain}'`.
    - `openshiftai.cert`: the default ingress certificate, from `oc get ingresscontroller default -n openshift-ingress-operator -o jsonpath='{.spec.defaultCertificate.name}'`. If the cluster has no custom certificate, it uses `router-certs-default`.
-3. Lets the Helm release adopt namespaces from the bootstrap chart that already exist on the cluster. ROSA, for example, creates `openshift-logging` and `openshift-operators-redhat` itself, and without this step `helm install` fails with `invalid ownership metadata`. The script adds the `app.kubernetes.io/managed-by: Helm` label and the `meta.helm.sh/release-name` and `meta.helm.sh/release-namespace` annotations to them.
+2. If `cpuOvercommit.enabled` is `true` in `prerequisites/chart/values.yaml` (the default), installs the ClusterResourceOverride Operator and waits until its admission webhook is available. This runs before OpenShift GitOps is installed, so Argo CD gets lower CPU requests too. See [CPU overcommit](#cpu-overcommit-optional).
+3. Installs Red Hat OpenShift GitOps (channel `latest`) if it isn't installed yet, and waits for the `openshift-gitops` Argo CD instance.
+4. Lets the Helm release adopt namespaces from the bootstrap chart that already exist on the cluster. ROSA, for example, creates `openshift-logging` and `openshift-operators-redhat` itself, and without this step `helm install` fails with `invalid ownership metadata`. The script adds the `app.kubernetes.io/managed-by: Helm` label and the `meta.helm.sh/release-name` and `meta.helm.sh/release-namespace` annotations to them.
 
-Run it after creating `bootstrap/values.secret.yaml`, because step 3 renders the chart with it. Review the changes with `git diff bootstrap/values.yaml` before you install. The script assumes the release is named `bootstrap` in the `default` namespace, as in [Deployment](#deployment). Set `RELEASE_NAME`, `RELEASE_NAMESPACE` or `GITOPS_CHANNEL` to change that.
+Steps 2 and 3 install the chart in `prerequisites/chart` as its own Helm release, `prerequisites`, separate from the bootstrap release. If OpenShift GitOps was already installed some other way, the script leaves its Subscription alone.
+
+Run it after creating `bootstrap/values.secret.yaml`, because the script renders the chart with it. Set `cpuOvercommit` in `prerequisites/chart/values.yaml` before you run it, and run it again before `helm upgrade` when you change `cpuOvercommit`. Review the changes with `git diff bootstrap/values.yaml` before you install. The script assumes the release is named `bootstrap` in the `default` namespace, as in [Deployment](#deployment). Set `RELEASE_NAME`, `RELEASE_NAMESPACE` or `GITOPS_CHANNEL` to change that.
 
 ### Cluster administrators
 
@@ -160,7 +167,7 @@ Two settings in `bootstrap/values.yaml` choose the storage class for persistent 
 - `logging.storageClassName`: the LokiStack PVCs.
 - `seaweedfs.storageClassName`: the SeaweedFS data volume. Its size is set by `seaweedfs.storageSize` (default `50Gi`).
 
-`prerequisites.sh` replaces a storage class that doesn't exist on the cluster with the cluster's default one. To choose another, list the available storage classes and set both by hand:
+`prerequisites/prerequisites.sh` replaces a storage class that doesn't exist on the cluster with the cluster's default one. To choose another, list the available storage classes and set both by hand:
 
 ```bash
 oc get storageclass
@@ -221,6 +228,41 @@ To add a bucket for another app, add its name to the `buckets` list in `bootstra
 This project used [S4](https://github.com/rh-aiservices-bu/s4) before. It was replaced because S4 can't store multipart uploads with long object keys: AutoML model files have keys of about 240 characters, and S4 fails those uploads with HTTP 500.
 
 On a cluster that still runs S4, `helm upgrade bootstrap` removes the `s4` Application. Argo CD then deletes S4 with its volume and the `s4` namespace, so the data in S4's buckets is lost. LokiStack and the pipeline server start again with empty buckets in SeaweedFS. Upload your AutoML and AutoRAG data again through the `auto-pipelines` connection. Remove the `s4` section from your `bootstrap/values.secret.yaml`, because it's no longer used.
+
+### CPU overcommit (optional)
+
+On a demo cluster, most CPU that pods reserve (their CPU *request*) is never used, but the scheduler places pods by requests, so nodes fill up long before they're busy. CPU overcommit lowers the requests so the stack fits on fewer nodes. When pods do compete for CPU, they're slowed down, not killed. Memory isn't overcommitted.
+
+#### Configure it
+
+CPU overcommit is configured in the `cpuOvercommit` section of `prerequisites/chart/values.yaml`, and it's on by default:
+
+```yaml
+cpuOvercommit:
+  enabled: true
+  # CPU request as a percentage of the CPU limit
+  cpuRequestToLimitPercent: 10
+```
+
+- `enabled`: set to `false` to turn CPU overcommit off.
+- `cpuRequestToLimitPercent`: the CPU request each container gets, as a percentage of its CPU limit. This doesn't divide the request: a container with a 2-core limit gets a 200m request at 10%. A higher percentage can *raise* requests of containers with a high limit: at 50%, the namespaces in this project reserve more CPU than without overcommit.
+
+`prerequisites/prerequisites.sh` reads this section, so set it before you run the script. The bootstrap chart doesn't have this setting: it checks on the cluster whether CPU overcommit is set up. After changing it, run `./prerequisites/prerequisites.sh` and then `helm upgrade` for the bootstrap chart (see [Deployment](#deployment)).
+
+#### How it works
+
+- **ClusterResourceOverride Operator:** its admission webhook sets the CPU request of every new pod to `cpuRequestToLimitPercent` of the container's CPU limit. Containers without a CPU limit keep their request.
+- **Install order:** the webhook only changes pods when they're created, so it has to run before anything else. `prerequisites/prerequisites.sh` installs the operator (in `openshift-cluster-resource-override`) and its `ClusterResourceOverride` CR, and waits until the webhook is available, before it installs OpenShift GitOps and before you run `helm install`. The operator Subscription and the CR are in the chart in `prerequisites/chart`, which the script installs as its own Helm release, `prerequisites`. The bootstrap chart doesn't manage them.
+- **Namespace label:** the webhook only changes pods in namespaces with the `clusterresourceoverrides.admission.autoscaling.openshift.io/enabled: "true"` label:
+  - `prerequisites/prerequisites.sh` labels the namespaces outside the bootstrap chart, and creates them if they don't exist yet: `openshift-gitops-operator` and `openshift-gitops`, `openshift-operators`, and `cert-manager`, `rhoai-model-registries` and `rhods-notebooks`, which operators create and start pods in right away.
+  - The bootstrap chart always adds the label to every namespace it creates and to the namespaces Argo CD creates for the Applications. Without the webhook, the label has no effect.
+- **Operators without CPU limits:** when the bootstrap chart finds the `ClusterResourceOverride` CR on the cluster, the `cluster-monitoring` chart sets lower requests for the OpenTelemetry and Tempo operators through their Subscriptions.
+
+Platform pods that Red Hat manages on ROSA, such as monitoring, networking and the router, aren't changed.
+
+When you turn CPU overcommit on for a cluster that's already deployed, pods that were already running keep their CPU requests until they're restarted.
+
+To turn it off, set `enabled: false` and run `./prerequisites/prerequisites.sh` and `helm upgrade`. The script removes the ClusterResourceOverride CR, and with it the webhook, and the operator Subscription. Pods keep their lowered requests until they're restarted. OLM doesn't remove an operator when its Subscription is deleted, so remove the ClusterResourceOverride Operator in the console (**Operators** > **Installed Operators**) if you don't want it anymore.
 
 ### AutoML and AutoRAG (optional)
 

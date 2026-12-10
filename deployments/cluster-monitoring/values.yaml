@@ -1,1 +1,4 @@
-{}
+# Lower the CPU requests of the OpenTelemetry and Tempo operators. The bootstrap
+# chart sets this to true when CPU overcommit is set up (see
+# prerequisites/chart/values.yaml).
+cpuOvercommit: false

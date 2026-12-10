@@ -1,0 +1,45 @@
+{{- if .Values.cpuOvercommit.enabled }}
+# ClusterResourceOverride Operator. Its admission webhook sets the CPU request
+# of new pods in namespaces labeled
+# clusterresourceoverrides.admission.autoscaling.openshift.io/enabled=true to
+# cpuRequestToLimitPercent of their CPU limit. The
+# openshift-cluster-resource-override namespace is created by prerequisites.sh.
+apiVersion: operators.coreos.com/v1
+kind: OperatorGroup
+metadata:
+  name: openshift-cluster-resource-override
+  namespace: openshift-cluster-resource-override
+spec:
+  # The operator only supports OwnNamespace and SingleNamespace install modes
+  targetNamespaces:
+    - openshift-cluster-resource-override
+---
+apiVersion: operators.coreos.com/v1alpha1
+kind: Subscription
+metadata:
+  name: clusterresourceoverride
+  namespace: openshift-cluster-resource-override
+spec:
+  channel: stable
+  installPlanApproval: Automatic
+  name: clusterresourceoverride
+  source: redhat-operators
+  sourceNamespace: openshift-marketplace
+{{- /*
+The operator installs the ClusterResourceOverride CRD, so the CR can only be
+created once OLM has installed the operator. prerequisites.sh runs helm upgrade
+again after that.
+*/}}
+{{- if .Capabilities.APIVersions.Has "operator.autoscaling.openshift.io/v1/ClusterResourceOverride" }}
+---
+# Only CPU is overridden: memory requests and limits are left as they are.
+apiVersion: operator.autoscaling.openshift.io/v1
+kind: ClusterResourceOverride
+metadata:
+  name: cluster
+spec:
+  podResourceOverride:
+    spec:
+      cpuRequestToLimitPercent: {{ .Values.cpuOvercommit.cpuRequestToLimitPercent }}
+{{- end }}
+{{- end }}

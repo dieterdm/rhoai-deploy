@@ -1,0 +1,9 @@
+apiVersion: v2
+name: prerequisites
+description: >
+  Cluster prerequisites for the bootstrap chart: OpenShift GitOps and the
+  ClusterResourceOverride Operator for CPU overcommit. Installed by
+  prerequisites.sh as the prerequisites release, before the bootstrap chart.
+type: application
+version: 0.1.0
+appVersion: "1.0.0"

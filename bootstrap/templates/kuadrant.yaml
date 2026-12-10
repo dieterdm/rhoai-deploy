@@ -23,4 +23,5 @@ spec:
       - SkipDryRunOnMissingResource=true
     managedNamespaceMetadata:
       labels:
+        {{- include "cpuOvercommit.namespaceLabel" . | nindent 8 }}
         argocd.argoproj.io/managed-by: openshift-gitops
