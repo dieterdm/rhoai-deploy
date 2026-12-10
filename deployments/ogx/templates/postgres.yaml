@@ -46,6 +46,9 @@ metadata:
   namespace: ogx
 spec:
   replicas: 1
+  # The volume is ReadWriteOnce, so the old pod has to release it first
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app: pgvector-postgres

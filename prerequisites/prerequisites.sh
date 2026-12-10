@@ -177,11 +177,13 @@ if [[ "$(get_value cpuOvercommit enabled "$PREREQ_VALUES_FILE")" == "true" ]]; t
   # - openshift-gitops-operator and openshift-gitops, so OpenShift GitOps
   #   starts with the override
   # - openshift-operators, where operators with the global OperatorGroup run
+  # - redhat-ods-operator, which the RHOAI operator Subscription may have
+  #   created before Argo CD: Argo CD only labels namespaces it creates
   # - namespaces that operators create and start pods in right away:
   #   cert-manager, and rhoai-model-registries and rhods-notebooks
   #   (registriesNamespace and workbenchNamespace in the openshift-ai chart)
   for ns in openshift-gitops-operator openshift-gitops openshift-operators \
-            cert-manager rhoai-model-registries rhods-notebooks; do
+            redhat-ods-operator cert-manager rhoai-model-registries rhods-notebooks; do
     oc get namespace "$ns" >/dev/null 2>&1 || oc create namespace "$ns" >/dev/null
     oc label namespace "$ns" \
       clusterresourceoverrides.admission.autoscaling.openshift.io/enabled=true --overwrite >/dev/null

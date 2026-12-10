@@ -256,13 +256,15 @@ cpuOvercommit:
 - **ClusterResourceOverride Operator:** its admission webhook sets the CPU request of every new pod to `cpuRequestToLimitPercent` of the container's CPU limit. Containers without a CPU limit keep their request.
 - **Install order:** the webhook only changes pods when they're created, so it has to run before anything else. `prerequisites/prerequisites.sh` installs the operator (in `openshift-cluster-resource-override`) and its `ClusterResourceOverride` CR, and waits until the webhook is available, before it installs OpenShift GitOps and before you run `helm install`. The webhook runs on worker nodes, because hosted control plane clusters such as ROSA HCP have no control plane nodes. The operator Subscription and the CR are in the chart in `prerequisites/chart`, which the script installs as its own Helm release, `prerequisites`. The bootstrap chart doesn't manage them.
 - **Namespace label:** the webhook only changes pods in namespaces with the `clusterresourceoverrides.admission.autoscaling.openshift.io/enabled: "true"` label:
-  - `prerequisites/prerequisites.sh` labels the namespaces outside the bootstrap chart, and creates them if they don't exist yet: `openshift-gitops-operator` and `openshift-gitops`, `openshift-operators`, and `cert-manager`, `rhoai-model-registries` and `rhods-notebooks`, which operators create and start pods in right away.
+  - `prerequisites/prerequisites.sh` labels the namespaces outside the bootstrap chart, and creates them if they don't exist yet: `openshift-gitops-operator` and `openshift-gitops`, `openshift-operators`, `redhat-ods-operator`, and `cert-manager`, `rhoai-model-registries` and `rhods-notebooks`, which operators create and start pods in right away.
   - The bootstrap chart always adds the label to every namespace it creates and to the namespaces Argo CD creates for the Applications. Without the webhook, the label has no effect.
 - **Operators without CPU limits:** when the bootstrap chart finds the `ClusterResourceOverride` CR on the cluster, the `cluster-monitoring` chart sets lower requests for the OpenTelemetry and Tempo operators through their Subscriptions.
 
 Platform pods that Red Hat manages on ROSA, such as monitoring, networking and the router, aren't changed.
 
-When you turn CPU overcommit on for a cluster that's already deployed, pods that were already running keep their CPU requests until they're restarted.
+When you turn CPU overcommit on for a cluster that's already deployed, pods that were already running keep their CPU requests until they're restarted. To restart them, run `oc rollout restart deployment,statefulset -n <namespace>` in each labeled namespace (`oc get namespaces -l clusterresourceoverrides.admission.autoscaling.openshift.io/enabled=true`). That doesn't work for everything:
+- **Operators installed by OLM:** OLM reverts the restart. Delete their pods instead, for example `oc delete pods -n redhat-ods-operator -l name=rhods-operator`.
+- **Statefulsets with the `OnDelete` update strategy,** such as the StackGres database `simple-db`: delete the pod.
 
 To turn it off, set `enabled: false` and run `./prerequisites/prerequisites.sh` and `helm upgrade`. The script removes the ClusterResourceOverride CR, and with it the webhook, and the operator Subscription. Pods keep their lowered requests until they're restarted. OLM doesn't remove an operator when its Subscription is deleted, so remove the ClusterResourceOverride Operator in the console (**Operators** > **Installed Operators**) if you don't want it anymore.
 
