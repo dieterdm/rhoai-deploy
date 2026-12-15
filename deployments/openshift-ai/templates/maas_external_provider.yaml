@@ -59,6 +59,39 @@ spec:
     kind: ExternalModel
     name: gpt-oss-20b
 ---
+apiVersion: inference.opendatahub.io/v1alpha1
+kind: ExternalModel
+metadata:
+  name: gpt-oss-120b
+  namespace: models-as-a-service
+  annotations:
+    openshift.io/display-name: gpt-oss-120b
+    argocd.argoproj.io/sync-wave: "1"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  modelName: gpt-oss-120b
+  externalProviderRefs:
+  - ref:
+      name: openai-provider
+    targetModel: gpt-oss-120b
+    apiFormat: openai-chat
+    path: /v1/chat/completions
+    weight: 1
+---
+apiVersion: maas.opendatahub.io/v1alpha1
+kind: MaaSModelRef
+metadata:
+  name: gpt-oss-120b
+  namespace: models-as-a-service
+  annotations:
+    openshift.io/display-name: gpt-oss-120b
+    argocd.argoproj.io/sync-wave: "1"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  modelRef:
+    kind: ExternalModel
+    name: gpt-oss-120b
+---
 apiVersion: maas.opendatahub.io/v1alpha1
 kind: MaaSAuthPolicy
 metadata:
@@ -70,6 +103,8 @@ metadata:
 spec:
   modelRefs:
   - name: gpt-oss-20b
+    namespace: models-as-a-service
+  - name: gpt-oss-120b
     namespace: models-as-a-service
   subjects:
     groups:
@@ -87,6 +122,11 @@ metadata:
 spec:
   modelRefs:
   - name: gpt-oss-20b
+    namespace: models-as-a-service
+    tokenRateLimits:
+    - limit: 1000
+      window: 1s
+  - name: gpt-oss-120b
     namespace: models-as-a-service
     tokenRateLimits:
     - limit: 1000
