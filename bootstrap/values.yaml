@@ -50,6 +50,17 @@ evalhub:
   # Needs the trustyai component of the DataScienceCluster.
   enabled: true
 
+openshell:
+  # Deploy the prerequisites for OpenShell (Technology Preview) in the
+  # openshell namespace: the Red Hat build of Agent Sandbox Operator, a
+  # PostgreSQL database for the gateway, and Red Hat build of Keycloak as the
+  # OIDC identity provider. OpenShell itself is installed separately with its
+  # installer.
+  enabled: true
+  # Subscription channels
+  agentSandboxChannel: stable
+  keycloakChannel: stable-v26.6
+
 auto:
   # Enable AutoML and AutoRAG in the OpenShift AI dashboard and create the auto
   # data science project to run them in.

@@ -1,0 +1,15 @@
+{{- with .Values.postgresql.databases.openshell }}
+# Connection URI for the OpenShell gateway, in the format the OpenShell
+# installer expects in its gateway.database.uri_file. Extract it with:
+#   oc get secret openshell-db-uri -n openshell -o jsonpath='{.data.uri}' | base64 -d
+# The database is only reachable inside the cluster and doesn't serve TLS,
+# hence sslmode=disable.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: openshell-db-uri
+  namespace: openshell
+type: Opaque
+stringData:
+  uri: "postgresql://{{ .user }}:{{ .password }}@openshell-postgresql.openshell.svc.cluster.local:5432/{{ .database }}?sslmode=disable"
+{{- end }}

@@ -1,0 +1,31 @@
+# Cluster ingress domain, set by the bootstrap Application
+clusterDomain: needupdate
+
+# PostgreSQL databases, one Deployment, PVC, Service and credentials Secret
+# each: <name>-postgresql and <name>-postgresql-credentials.
+postgresql:
+  image: registry.redhat.io/rhel9/postgresql-16:latest
+  databases:
+    # Gateway state for OpenShell (sandbox records, workspace membership).
+    # The connection URI for the OpenShell installer is in the openshell-db-uri
+    # Secret.
+    openshell:
+      storage: 5Gi
+      database: openshell
+      user: openshell
+      # Demo credentials, replace for anything beyond a demo environment
+      password: openshell-password
+    # Red Hat build of Keycloak
+    keycloak:
+      storage: 1Gi
+      database: keycloak
+      user: keycloak
+      # Demo credentials, replace for anything beyond a demo environment
+      password: keycloak-password
+
+# Red Hat build of Keycloak, the OIDC identity provider for OpenShell. It is
+# served at https://keycloak-openshell.<clusterDomain> through an edge Route
+# with the cluster's default router certificate. The operator stores the
+# initial admin credentials in the keycloak-initial-admin Secret.
+keycloak:
+  instances: 1

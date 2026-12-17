@@ -5,7 +5,7 @@
 This repo implements an **app-of-apps** pattern:
 - The `bootstrap/` Helm chart is installed manually with `helm install`/`helm upgrade` (see README.md). For each chart in `deployments/`, it creates one Argo CD Application in the `openshift-gitops` namespace.
 - `bootstrap/templates/` has one Application template per chart in `deployments/`. Optional components are wrapped in `{{- if .Values.<component>.enabled }}`.
-- `bootstrap/templates/extra-resources/` holds what must exist before or outside the Applications: operator subscriptions (cert-manager, logging, Loki; the OpenTelemetry and Tempo subscriptions are in the cluster-monitoring chart), namespaces, the RoleBindings that give the Argo CD application controller rights in each namespace, and Secrets built from `bootstrap/values.secret.yaml`.
+- `bootstrap/templates/extra-resources/` holds what must exist before or outside the Applications: operator subscriptions (cert-manager, logging, Loki, and for OpenShell Agent Sandbox and Red Hat build of Keycloak; the OpenTelemetry and Tempo subscriptions are in the cluster-monitoring chart), namespaces, the RoleBindings that give the Argo CD application controller rights in each namespace, and Secrets built from `bootstrap/values.secret.yaml`.
 - Secrets come from `bootstrap/values.secret.yaml`, which is gitignored; `bootstrap/values.secret.yaml.example` documents its keys. Credentials are created as Secrets by the bootstrap chart, so they never end up in git or in an Application.
 
 ## Prerequisites
@@ -30,6 +30,7 @@ Each subfolder in `deployments/` is a Helm chart containing:
 - **mcp-server**: the OpenShift MCP server, registered in the GenAI Studio MCP catalog.
 - **ogx** (optional, `ogx.enabled`): an OGX server for RAG with pgvector and an external embedding endpoint, or optionally a CPU embedding model in the cluster (`ogx.embeddingModel.enabled`, off by default).
 - **evalhub** (optional, `evalhub.enabled`): TrustyAI EvalHub with a PostgreSQL database.
+- **openshell** (optional, `openshell.enabled`): the prerequisites for OpenShell, not OpenShell itself: a PostgreSQL database for the gateway and Red Hat build of Keycloak with its own PostgreSQL database. The Agent Sandbox and Keycloak operator subscriptions are in `bootstrap/templates/extra-resources/openshell-operators.yaml`.
 - **auto** (optional, `auto.enabled`): the `auto` project for AutoML and AutoRAG, with a pipeline server that uses the SeaweedFS `auto-pipelines` bucket.
 - **users**: cluster administrator groups and RBAC, including Argo CD admin rights.
 

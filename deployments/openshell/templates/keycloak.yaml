@@ -1,0 +1,57 @@
+# Red Hat build of Keycloak. The rhbk-operator Subscription is in the bootstrap
+# chart (extra-resources/openshell-operators.yaml), so the Keycloak CRD may not
+# exist yet on the first sync.
+apiVersion: k8s.keycloak.org/v2beta1
+kind: Keycloak
+metadata:
+  name: keycloak
+  namespace: openshell
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  instances: {{ .Values.keycloak.instances }}
+  db:
+    vendor: postgres
+    host: keycloak-postgresql.openshell.svc.cluster.local
+    port: 5432
+    database: {{ .Values.postgresql.databases.keycloak.database }}
+    usernameSecret:
+      name: keycloak-postgresql-credentials
+      key: database-user
+    passwordSecret:
+      name: keycloak-postgresql-credentials
+      key: database-password
+  hostname:
+    hostname: https://keycloak-openshell.{{ .Values.clusterDomain }}
+  # TLS is terminated at the Route below, which forwards plain HTTP
+  http:
+    httpEnabled: true
+  # The operator's Ingress would become a plain HTTP Route without a TLS
+  # secret, so expose Keycloak with the Route below instead.
+  ingress:
+    enabled: false
+  proxy:
+    headers: xforwarded
+
+---
+# Edge Route with the cluster's default router certificate, so OpenShell and
+# browsers reach Keycloak over trusted HTTPS.
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: keycloak
+  namespace: openshell
+  annotations:
+    # Keycloak trusts X-Forwarded-* (proxy.headers), so the router must
+    # overwrite client-supplied values instead of appending to them.
+    haproxy.router.openshift.io/set-forwarded-headers: replace
+spec:
+  host: keycloak-openshell.{{ .Values.clusterDomain }}
+  to:
+    kind: Service
+    name: keycloak-service
+  port:
+    targetPort: http
+  tls:
+    termination: edge
+    insecureEdgeTerminationPolicy: Redirect

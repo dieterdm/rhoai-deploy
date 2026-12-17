@@ -16,10 +16,11 @@ GitOps automation for deploying Red Hat OpenShift AI and its supporting platform
 | OpenShift MCP server, registered in the GenAI Studio MCP catalog | `mcp-server` | `models-as-a-service` | |
 | OGX server for RAG, with pgvector and an optional in-cluster embedding model | `ogx` | `ogx` | `ogx.enabled` |
 | TrustyAI EvalHub for model evaluation | `evalhub` | `evalhub` | `evalhub.enabled` |
+| OpenShell prerequisites: PostgreSQL database and Red Hat build of Keycloak | `openshell` | `openshell` | `openshell.enabled` |
 | AutoML and AutoRAG: the `auto` project with a pipeline server | `auto` | `auto` | `auto.enabled` |
 | Cluster administrators: groups, cluster-admin and Argo CD admin rights | `users` | cluster-wide | |
 
-The bootstrap chart also installs operators the charts depend on (cert-manager and the logging and Loki operators), plus the namespaces, RBAC and secrets that Argo CD needs. These are in `bootstrap/templates/extra-resources/`. The OpenTelemetry and Tempo operators are installed by the `cluster-monitoring` chart, and the StackGres operator by the `openshift-ai` chart.
+The bootstrap chart also installs operators the charts depend on (cert-manager, the logging and Loki operators, and for OpenShell the Agent Sandbox and Red Hat build of Keycloak operators), plus the namespaces, RBAC and secrets that Argo CD needs. These are in `bootstrap/templates/extra-resources/`. The OpenTelemetry and Tempo operators are installed by the `cluster-monitoring` chart, and the StackGres operator by the `openshift-ai` chart.
 
 ## Architecture
 
@@ -45,6 +46,7 @@ bootstrap/                         # ArgoCD app-of-apps parent chart
     ├── mcp-server.yaml            # OpenShift MCP server
     ├── ogx.yaml                   # OGX server for RAG (optional)
     ├── evalhub.yaml               # TrustyAI EvalHub for model evaluation (optional)
+    ├── openshell.yaml             # OpenShell prerequisites (optional)
     ├── auto.yaml                  # AutoML and AutoRAG project and pipeline server (optional)
     ├── seaweedfs.yaml             # SeaweedFS S3-compatible storage for all buckets
     └── extra-resources/           # Namespaces, operators, RBAC
@@ -57,6 +59,7 @@ deployments/                       # Individual Helm charts
 ├── logging/                       # Cluster logging stack
 ├── mcp-server/                    # OpenShift MCP server and catalog entry
 ├── ogx/                           # OGX server, pgvector and optional e5 embedding model
+├── openshell/                     # OpenShell PostgreSQL database and Keycloak
 ├── mlflow/                        # MLflow tracking server
 ├── openshift-ai/                  # RHOAI DataScienceCluster
 ├── openshift-ai-operator/         # RHOAI operator subscription
@@ -223,6 +226,17 @@ To serve the `multilingual-e5-large` embedding model in the cluster instead, set
 The `evalhub` chart deploys TrustyAI EvalHub with a PostgreSQL database in the `evalhub` namespace, for running evaluations such as `lm-evaluation-harness`, `garak` and `guidellm` against models. It is enabled by default. To skip it, set `evalhub.enabled: false` in `bootstrap/values.yaml`.
 
 The providers, benchmark collections, MLflow tracking URI and database settings are in `deployments/evalhub/values.yaml`. EvalHub runs single-tenant: it serves only the `evalhub` namespace, where evaluation jobs run.
+
+### OpenShell prerequisites (optional)
+
+[OpenShell](https://docs.redhat.com/en/documentation/red_hat_openshift_ai/3.6/install-install_and_enable_openshell) (Technology Preview) runs AI agent workloads in sandboxes. Its installer doesn't provision its dependencies, so this repo deploys them. OpenShell itself is not deployed yet: install it with its installer afterwards. It is enabled by default. To skip it, set `openshell.enabled: false` in `bootstrap/values.yaml`.
+
+- The bootstrap chart installs the Red Hat build of Agent Sandbox Operator in `agent-sandbox-system` (all namespaces, as documented), and the Red Hat build of Keycloak operator in `openshell`. The channels are `openshell.agentSandboxChannel` and `openshell.keycloakChannel`.
+- The `openshell` chart deploys, in the `openshell` namespace:
+  - A PostgreSQL database for the OpenShell gateway. The `openshell-db-uri` Secret holds the connection URI for the installer's `gateway.database.uri_file`: `oc get secret openshell-db-uri -n openshell -o jsonpath='{.data.uri}' | base64 -d`.
+  - Red Hat build of Keycloak with its own PostgreSQL database, at `https://keycloak-openshell.<clusterDomain>`. The initial admin credentials are in the `keycloak-initial-admin` Secret.
+
+The database credentials are demo values in `deployments/openshell/values.yaml`. The Keycloak realm, clients and roles for OpenShell are not configured yet: see [Configure OIDC for OpenShell](https://docs.redhat.com/en/documentation/red_hat_openshift_ai/3.6/install-configure_oidc_for_openshell). Sandbox workspaces use the default storage class.
 
 ### SeaweedFS storage
 

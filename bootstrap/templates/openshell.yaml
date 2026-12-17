@@ -1,0 +1,40 @@
+{{- if .Values.openshell.enabled }}
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: openshell
+  namespace: openshift-gitops
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  destination:
+    name: in-cluster
+    namespace: openshell
+  project: default
+  source:
+    path: deployments/openshell
+    repoURL: {{ .Values.bootstrap.repoURL }}
+    targetRevision: {{ .Values.bootstrap.targetRevision }}
+    helm:
+      valuesObject:
+        clusterDomain: "{{ .Values.openshiftai.clusterDomain }}"
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+    managedNamespaceMetadata:
+      labels:
+        {{- include "cpuOvercommit.namespaceLabel" . | nindent 8 }}
+        argocd.argoproj.io/managed-by: openshift-gitops
+    # The Keycloak CRD is registered by the Red Hat build of Keycloak operator,
+    # which the bootstrap chart subscribes to at the same time, so keep
+    # retrying until it is installed.
+    retry:
+      limit: 30
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m
+{{- end }}

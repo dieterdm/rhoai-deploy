@@ -1,0 +1,9 @@
+apiVersion: v2
+name: openshell
+description: >
+  A helm chart to deploy the prerequisites for OpenShell in the openshell
+  namespace: a PostgreSQL database for the OpenShell gateway and Red Hat build
+  of Keycloak (with its own PostgreSQL database) as the OIDC identity provider
+type: application
+version: 0.1.0
+appVersion: 0.1.0
