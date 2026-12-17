@@ -181,7 +181,8 @@ if [[ "$(get_value cpuOvercommit enabled "$PREREQ_VALUES_FILE")" == "true" ]]; t
   #   created before Argo CD: Argo CD only labels namespaces it creates
   # - namespaces that operators create and start pods in right away:
   #   cert-manager, and rhoai-model-registries and rhods-notebooks
-  #   (registriesNamespace and workbenchNamespace in the openshift-ai chart)
+  #   (aiHub.instancesNamespace and workbenches.workbenchNamespace in the
+  #   openshift-ai chart's DataScienceCluster)
   for ns in openshift-gitops-operator openshift-gitops openshift-operators \
             redhat-ods-operator cert-manager rhoai-model-registries rhods-notebooks; do
     oc get namespace "$ns" >/dev/null 2>&1 || oc create namespace "$ns" >/dev/null

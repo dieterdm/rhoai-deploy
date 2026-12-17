@@ -5,7 +5,7 @@ bootstrap:
   # Git repository URL
   repoURL: https://github.com/dieterdm/rhoai-deploy
   # Branch or tag to use
-  targetRevision: main
+  targetRevision: stable-3.6
 
 seaweedfs:
   # SeaweedFS serves every S3 bucket used in this project: a single pod on a
@@ -63,6 +63,6 @@ openshiftai:
   # - beta: Early Access (EA) releases
   # - stable-x.y (for example stable-3.5): recent stable releases
   # The operator can't be downgraded, so pick the channel before installing.
-  channel: beta
-  clusterDomain: apps.rosa.rosa-r67rw.h6yg.p3.openshiftapps.com
-  cert: 2uk12n4aqlpo5arqq4mm0qeqthstbr0s-primary-cert-bundle-secret
+  channel: stable-3.6
+  clusterDomain: apps.rosa.rosa-l47mt.1vzb.p3.openshiftapps.com
+  cert: 2umlch19ctne7h7166nm5uad91ekb4np-primary-cert-bundle-secret

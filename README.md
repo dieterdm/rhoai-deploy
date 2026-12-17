@@ -114,6 +114,24 @@ Choose the channel before you install. OLM can't downgrade the operator, so swit
 
 The charts follow the release in the `beta` channel. Older releases can miss features they configure: for example, RHOAI 3.3 doesn't have the `aigateway` component that sets up Models-as-a-Service.
 
+The `openshift-ai` chart creates the DataScienceCluster with the v3 API (`datasciencecluster.opendatahub.io/v3`), which RHOAI 3.6 introduced, so it needs RHOAI 3.6 or later. In RHOAI 3.6, v3 is the storage version, v2 is deprecated but still served through a conversion webhook, and v1 is no longer served. The v3 API moves these components (see the [RHOAI 3.6 release notes](https://docs.redhat.com/en/documentation/red_hat_openshift_ai/3.6/whats_new-red_hat_openshift_ai_3_6_release_notes)):
+
+| v2 (RHOAI 3.5) | v3 (RHOAI 3.6) |
+|---|---|
+| `dashboard.managementState` | `dashboard.standard.managementState` |
+| `dashboard.maasConsumerPortal` | `dashboard.maasPortal` |
+| `modelregistry`, `modelregistry.registriesNamespace` | `aiHub`, `aiHub.instancesNamespace` |
+| `feastoperator` | `data.featureStore` |
+| `feastoperator.dataRegistry` | `data.dataRegistry` |
+| `kserve.modelsAsService` | `aigateway.modelsAsAService` (the chart already uses this) |
+| `trainingoperator` | removed, use `trainer` |
+| `llamastackoperator` | removed, use `ogx` |
+| `kserve.wva` | removed |
+
+The status conditions are renamed too, for example `ModelRegistryReady` becomes `AIHubReady` and `FeastOperatorReady` becomes `DataReady`.
+
+To deploy an older release, set `dataScienceCluster.version: v2` in `deployments/openshift-ai/values.yaml` and rewrite `dataScienceCluster.components` in the v2 layout. `aiHub.instancesNamespace` can't be changed while AI Hub is `Managed`; set it to `Removed` first.
+
 ### Cluster administrators
 
 The `users` chart grants administrative access to the users listed in `users.clusterAdmins` in `bootstrap/values.yaml`:
@@ -303,6 +321,26 @@ Adding the root CA from `models-as-a-service/kube-root-ca.crt` to `ogx-router-ca
 The `openshift-ai` chart automates this with a temporary workaround, [playground-ca-bundle-workaround.yaml](deployments/openshift-ai/templates/playground-ca-bundle-workaround.yaml). A CronJob in `models-as-a-service` checks every 5 minutes whether `ogx-router-ca-bundle` contains the root CA. If it doesn't, the CronJob adds it and restarts the playground's OGX deployment. It does nothing until a playground has been created.
 
 The workaround is controlled by `playgroundCaBundleWorkaround` in `deployments/openshift-ai/values.yaml`. Set `enabled: false`, or remove the template and the values block, once RHAI-49413 is fixed.
+
+### MaaS API key creation fails with "unexpected end of JSON input" (RHOAI 3.6 EA2, RHCL 1.4.3)
+
+Tracked in [RHAI-152360](https://redhat.atlassian.net/browse/RHAI-152360).
+
+Creating an API key in the MaaS UI fails with `unknown error when invoking maas-api (unmarshall): unexpected end of JSON input`. maas-api itself is healthy: the MaaS gateway (`maas-default-gateway` in `openshift-ingress`) rejects every request with an empty HTTP 503 before it reaches maas-api.
+
+The gateway downloads the Kuadrant wasm plugin, which handles authorization and rate limiting, from the Kuadrant operator pod when the gateway pod starts. If the gateway pods start before the Kuadrant operator is Ready, for example after a cluster or node restart, the download fails and Envoy never tries again. The plugin fails closed, so the gateway rejects all MaaS traffic until it is restarted. The gateway pods still report Ready, so nothing restarts them automatically.
+
+To check, look for the failed plugin load in the gateway logs:
+
+```bash
+oc logs -n openshift-ingress -l gateway.networking.k8s.io/gateway-name=maas-default-gateway --tail=-1 | grep 'kuadrant-wasm-shim failed to load'
+```
+
+To fix it, restart the gateway after the Kuadrant operator is Ready:
+
+```bash
+oc rollout restart -n openshift-ingress deploy/maas-default-gateway-data-science-gateway-class
+```
 
 ## Deployment
 

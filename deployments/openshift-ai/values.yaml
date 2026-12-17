@@ -3,16 +3,22 @@ enableUserTelemetry: false
 
 dataScienceCluster:
   create: true
-  version: v2
+  # DataScienceCluster v3 API (RHOAI 3.6 and later). v3 is the storage version;
+  # v2 is deprecated but still served through conversion. The components below
+  # use the v3 layout. RHOAI 3.5 and older don't serve v3.
+  version: v3
   components:
     kserve:
       managementState: Managed
       nim:
         managementState: Managed
       rawDeploymentServiceConfig: Headed
-    modelregistry:
+    # AI Hub replaces the v2 modelregistry component (registries and the
+    # model catalog). instancesNamespace (v2: modelregistry.registriesNamespace)
+    # can't be changed while AI Hub is Managed: set it to Removed first.
+    aiHub:
       managementState: Managed
-      registriesNamespace: rhoai-model-registries
+      instancesNamespace: rhoai-model-registries
     trustyai:
       managementState: Managed
     ray:
@@ -22,13 +28,14 @@ dataScienceCluster:
     workbenches:
       managementState: Managed
       workbenchNamespace: rhods-notebooks
+    # v3 splits the dashboard into the core dashboard and the MaaS Consumer
+    # Portal, each with its own managementState.
     dashboard:
-      managementState: Managed
-    trainingoperator:
-      managementState: Removed
-    feastoperator: {}
-    llamastackoperator:
-      managementState: Removed
+      standard:
+        managementState: Managed
+    # Feature Store (v2: feastoperator), now under the data component
+    data:
+      featureStore: {}
     ogx:
       managementState: Managed
     mlflowoperator:
