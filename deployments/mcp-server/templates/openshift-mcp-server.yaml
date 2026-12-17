@@ -65,31 +65,13 @@ spec:
           configMap:
             name: openshift-mcp-server-config
           type: ConfigMap
-  # The operator generates a NetworkPolicy that by default only admits the
-  # operator itself. An explicit ingressFrom replaces that list, so it must
-  # keep the operator peer for the MCP handshake check.
+  # In OpenShift AI the operator generates a restricted NetworkPolicy that only
+  # admits the operator itself. Allow every pod in the cluster instead (this
+  # includes the operator, the Gen AI Studio playgrounds in any project and the
+  # dashboard). The server has no Route, so it isn't reachable from outside.
   network:
     ingressFrom:
-      # MCP Lifecycle Operator (protocol verification)
-      - namespaceSelector:
-          matchLabels:
-            kubernetes.io/metadata.name: redhat-ods-applications
-        podSelector:
-          matchLabels:
-            app.kubernetes.io/name: mcp-lifecycle-operator
-            control-plane: controller-manager
-      # Gen AI Studio playgrounds (OGX servers) in any project
       - namespaceSelector: {}
-        podSelector:
-          matchLabels:
-            app: ogx
-      # Dashboard (Gen AI Studio backend)
-      - namespaceSelector:
-          matchLabels:
-            kubernetes.io/metadata.name: redhat-ods-applications
-        podSelector:
-          matchLabels:
-            app: rhods-dashboard
   runtime:
     security:
       serviceAccountName: mcp-viewer
