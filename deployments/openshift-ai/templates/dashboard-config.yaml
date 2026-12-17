@@ -20,7 +20,6 @@ spec:
     disableKServeMetrics: false
     genAiStudio: true
     modelAsService: true
-    externalModels: true
     disableLMEval: false
     mcpCatalog: true
     guardrails: true
