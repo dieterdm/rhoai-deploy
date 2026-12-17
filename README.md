@@ -16,7 +16,7 @@ GitOps automation for deploying Red Hat OpenShift AI and its supporting platform
 | OpenShift MCP server, registered in the GenAI Studio MCP catalog | `mcp-server` | `models-as-a-service` | |
 | OGX server for RAG, with pgvector and an optional in-cluster embedding model | `ogx` | `ogx` | `ogx.enabled` |
 | TrustyAI EvalHub for model evaluation | `evalhub` | `evalhub` | `evalhub.enabled` |
-| OpenShell prerequisites: PostgreSQL database and Red Hat build of Keycloak | `openshell` | `openshell` | `openshell.enabled` |
+| OpenShell prerequisites: PostgreSQL database and Red Hat build of Keycloak with the OpenShell realm | `openshell` | `openshell` | `openshell.enabled` |
 | AutoML and AutoRAG: the `auto` project with a pipeline server | `auto` | `auto` | `auto.enabled` |
 | Cluster administrators: groups, cluster-admin and Argo CD admin rights | `users` | cluster-wide | |
 
@@ -235,8 +235,25 @@ The providers, benchmark collections, MLflow tracking URI and database settings 
 - The `openshell` chart deploys, in the `openshell` namespace:
   - A PostgreSQL database for the OpenShell gateway. The `openshell-db-uri` Secret holds the connection URI for the installer's `gateway.database.uri_file`: `oc get secret openshell-db-uri -n openshell -o jsonpath='{.data.uri}' | base64 -d`.
   - Red Hat build of Keycloak with its own PostgreSQL database, at `https://keycloak-openshell.<clusterDomain>`. The initial admin credentials are in the `keycloak-initial-admin` Secret.
+  - The `openshell` Keycloak realm, which the OpenShell docs require before installing ([Configure OIDC for OpenShell](https://docs.redhat.com/en/documentation/red_hat_openshift_ai/3.6/install-configure_oidc_for_openshell)). A `KeycloakRealmImport` creates the gateway API, dashboard and CLI clients as the docs describe, the `openshell-admin` and `openshell-user` roles, and two demo users, `openshell-demo-admin` and `openshell-demo-user`.
 
-The database credentials are demo values in `deployments/openshell/values.yaml`. The Keycloak realm, clients and roles for OpenShell are not configured yet: see [Configure OIDC for OpenShell](https://docs.redhat.com/en/documentation/red_hat_openshift_ai/3.6/install-configure_oidc_for_openshell). Sandbox workspaces use the default storage class.
+The database credentials, the dashboard client secret and the demo user passwords are demo values in `deployments/openshell/values.yaml`. The Keycloak operator only imports the realm when it doesn't exist yet, so later changes to `keycloak.realm` don't update it: delete the realm in Keycloak to re-import it, or change it in the admin console. Sandbox workspaces use the default storage class.
+
+Use these values for the `oidc` section of the OpenShell installer configuration:
+
+| Installer setting | Value |
+|---|---|
+| `oidc.provider` | `keycloak-oidc` |
+| `oidc.issuer` | `https://keycloak-openshell.<clusterDomain>/realms/openshell` |
+| `oidc.client_id` | `openshell-dashboard-openshell` |
+| `oidc.client_secret_file` | A file with the `dashboard-client-secret` key of the `openshell-keycloak-realm` Secret |
+| `oidc.audience` | `openshell-api-openshell` |
+| `oidc.cli_client_id` | `openshell-cli-openshell` (the installer's default for the `openshell` namespace) |
+| `oidc.roles_claim` | `realm_access.roles` |
+| `oidc.admin_role` / `oidc.user_role` | `openshell-admin` / `openshell-user` |
+| `oidc.allowed_roles` | `["openshell-admin", "openshell-user"]` |
+
+The clients assume the installer's default hostnames for the `openshell` namespace: `gateway-openshell.<clusterDomain>` and `dashboard-openshell.<clusterDomain>`.
 
 ### SeaweedFS storage
 

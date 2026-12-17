@@ -1,0 +1,142 @@
+{{- $realm := .Values.keycloak.realm }}
+{{- $dashboard := printf "https://dashboard-openshell.%s" .Values.clusterDomain }}
+{{- $apiClient := "openshell-api-openshell" }}
+# Secrets for the realm import: the dashboard client secret and the demo user
+# passwords. The realm import reads them through placeholders, so they don't
+# appear in the KeycloakRealmImport itself. Extract the dashboard client secret
+# for the installer with:
+#   oc get secret openshell-keycloak-realm -n openshell -o jsonpath='{.data.dashboard-client-secret}' | base64 -d
+apiVersion: v1
+kind: Secret
+metadata:
+  name: openshell-keycloak-realm
+  namespace: openshell
+type: Opaque
+stringData:
+  dashboard-client-secret: {{ $realm.dashboardClientSecret | quote }}
+  {{- range $realm.users }}
+  {{ .username }}-password: {{ .password | quote }}
+  {{- end }}
+
+---
+# OpenShell realm, clients and roles as described in "Configure OIDC for
+# OpenShell" in the OpenShift AI 3.6 docs. The operator imports it once, when
+# the realm doesn't exist yet.
+apiVersion: k8s.keycloak.org/v2beta1
+kind: KeycloakRealmImport
+metadata:
+  name: openshell-realm
+  namespace: openshell
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  keycloakCRName: keycloak
+  placeholders:
+    DASHBOARD_CLIENT_SECRET:
+      secret:
+        name: openshell-keycloak-realm
+        key: dashboard-client-secret
+    {{- range $i, $user := $realm.users }}
+    USER_{{ $i }}_PASSWORD:
+      secret:
+        name: openshell-keycloak-realm
+        key: {{ $user.username }}-password
+    {{- end }}
+  realm:
+    realm: {{ $realm.name }}
+    enabled: true
+    roles:
+      realm:
+        - name: {{ $realm.adminRole }}
+          description: OpenShell administrator
+        - name: {{ $realm.userRole }}
+          description: OpenShell standard user
+    clients:
+      # Gateway API client: only identifies the gateway as the access token
+      # audience. No client authentication and no authentication flows.
+      - clientId: {{ $apiClient }}
+        name: OpenShell gateway API
+        enabled: true
+        protocol: openid-connect
+        publicClient: true
+        standardFlowEnabled: false
+        implicitFlowEnabled: false
+        directAccessGrantsEnabled: false
+        serviceAccountsEnabled: false
+        attributes:
+          oauth2.device.authorization.grant.enabled: "false"
+      # Dashboard client: confidential, authorization code flow with PKCE S256
+      - clientId: openshell-dashboard-openshell
+        name: OpenShell dashboard
+        enabled: true
+        protocol: openid-connect
+        publicClient: false
+        clientAuthenticatorType: client-secret
+        secret: "${DASHBOARD_CLIENT_SECRET}"
+        standardFlowEnabled: true
+        implicitFlowEnabled: false
+        directAccessGrantsEnabled: false
+        serviceAccountsEnabled: false
+        rootUrl: {{ $dashboard }}
+        baseUrl: {{ $dashboard }}
+        redirectUris:
+          - {{ $dashboard }}/oauth2/callback
+        webOrigins:
+          - {{ $dashboard }}
+        attributes:
+          pkce.code.challenge.method: S256
+          post.logout.redirect.uris: {{ $dashboard }}/*
+          oauth2.device.authorization.grant.enabled: "false"
+        protocolMappers:
+          - name: openshell-gateway-audience
+            protocol: openid-connect
+            protocolMapper: oidc-audience-mapper
+            config:
+              included.client.audience: {{ $apiClient }}
+              access.token.claim: "true"
+              id.token.claim: "false"
+              lightweight.claim: "false"
+              introspection.token.claim: "true"
+      # CLI client: public, authorization code flow with PKCE S256 and a
+      # loopback redirect on a dynamically allocated port. openshell-cli-<ns>
+      # is the installer's default oidc.cli_client_id.
+      - clientId: openshell-cli-openshell
+        name: OpenShell CLI
+        enabled: true
+        protocol: openid-connect
+        publicClient: true
+        standardFlowEnabled: true
+        implicitFlowEnabled: false
+        directAccessGrantsEnabled: false
+        serviceAccountsEnabled: false
+        redirectUris:
+          - http://127.0.0.1/*
+        attributes:
+          pkce.code.challenge.method: S256
+          oauth2.device.authorization.grant.enabled: "false"
+        protocolMappers:
+          - name: openshell-gateway-audience
+            protocol: openid-connect
+            protocolMapper: oidc-audience-mapper
+            config:
+              included.client.audience: {{ $apiClient }}
+              access.token.claim: "true"
+              id.token.claim: "false"
+              lightweight.claim: "false"
+              introspection.token.claim: "true"
+    # Demo users. The dashboard requires verified email addresses.
+    users:
+      {{- range $i, $user := $realm.users }}
+      - username: {{ $user.username }}
+        email: {{ $user.email }}
+        emailVerified: true
+        firstName: {{ $user.firstName }}
+        lastName: {{ $user.lastName }}
+        enabled: true
+        credentials:
+          - type: password
+            value: "${USER_{{ $i }}_PASSWORD}"
+            temporary: false
+        realmRoles:
+          - {{ $user.role }}
+      {{- end }}

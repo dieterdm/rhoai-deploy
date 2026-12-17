@@ -29,3 +29,32 @@ postgresql:
 # initial admin credentials in the keycloak-initial-admin Secret.
 keycloak:
   instances: 1
+  # Realm for OpenShell, imported once by the operator when the realm doesn't
+  # exist yet (templates/keycloak-realm.yaml). Later changes here don't update
+  # an existing realm: delete the realm in Keycloak to re-import it, or change
+  # it in the admin console. The clients follow the OpenShell docs, with client
+  # IDs derived from the openshell namespace (openshell-api-openshell,
+  # openshell-dashboard-openshell, openshell-cli-openshell) and the dashboard
+  # at https://dashboard-openshell.<clusterDomain>.
+  realm:
+    name: openshell
+    adminRole: openshell-admin
+    userRole: openshell-user
+    # Demo values, replace for anything beyond a demo environment. The secret
+    # is also in the openshell-keycloak-realm Secret (dashboard-client-secret)
+    # for the installer's oidc.client_secret_file.
+    dashboardClientSecret: openshell-dashboard-client-secret-change-me
+    # Demo users. The role must be adminRole or userRole.
+    users:
+      - username: openshell-demo-admin
+        email: openshell-demo-admin@example.com
+        firstName: Demo
+        lastName: Admin
+        password: openshell-admin-password
+        role: openshell-admin
+      - username: openshell-demo-user
+        email: openshell-demo-user@example.com
+        firstName: Demo
+        lastName: User
+        password: openshell-user-password
+        role: openshell-user
