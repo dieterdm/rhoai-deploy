@@ -42,7 +42,7 @@ data:
     read_only = true
     toolsets = ["core", "config"]
 ---
-apiVersion: mcp.x-k8s.io/v1alpha1
+apiVersion: mcp.x-k8s.io/v1beta1
 kind: MCPServer
 metadata:
   annotations:
@@ -65,6 +65,31 @@ spec:
           configMap:
             name: openshift-mcp-server-config
           type: ConfigMap
+  # The operator generates a NetworkPolicy that by default only admits the
+  # operator itself. An explicit ingressFrom replaces that list, so it must
+  # keep the operator peer for the MCP handshake check.
+  network:
+    ingressFrom:
+      # MCP Lifecycle Operator (protocol verification)
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: redhat-ods-applications
+        podSelector:
+          matchLabels:
+            app.kubernetes.io/name: mcp-lifecycle-operator
+            control-plane: controller-manager
+      # Gen AI Studio playgrounds (OGX servers) in any project
+      - namespaceSelector: {}
+        podSelector:
+          matchLabels:
+            app: ogx
+      # Dashboard (Gen AI Studio backend)
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: redhat-ods-applications
+        podSelector:
+          matchLabels:
+            app: rhods-dashboard
   runtime:
     security:
       serviceAccountName: mcp-viewer
