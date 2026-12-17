@@ -64,5 +64,5 @@ openshiftai:
   # - stable-x.y (for example stable-3.5): recent stable releases
   # The operator can't be downgraded, so pick the channel before installing.
   channel: stable-3.6
-  clusterDomain: apps.rosa.rosa-l47mt.1vzb.p3.openshiftapps.com
-  cert: 2umlch19ctne7h7166nm5uad91ekb4np-primary-cert-bundle-secret
+  clusterDomain: apps.rosa.rosa-6cjlk.k2cc.p3.openshiftapps.com
+  cert: 2uoke0nnnuu4hi7b40dj7knui6s0nc31-primary-cert-bundle-secret
